@@ -17,6 +17,8 @@ const UserSchema = new Schema({
   // Password reset
   resetToken:        { type: String, default: null },
   resetTokenExpiry:  { type: Date,   default: null },
+  /** Cuenta creada desde el quiz /crear: su agente y widget quedan pausados hasta que fije su contraseña. */
+  pendingOnboarding: { type: Boolean, default: false },
   // Cambio de email (código al correo nuevo)
   pendingEmail:         { type: String, default: null, lowercase: true, trim: true },
   emailChangeCodeHash:  { type: String, default: null },
@@ -1325,6 +1327,14 @@ const LeadSchema = new Schema({
   whatsapp:     { type: String, default: '' },
   /** Snapshot del agente generado para el lead. */
   agentName:    { type: String, default: '' },
+  /** Contacto del dueño (paso final del quiz) y la cuenta/agente que se le crearon. */
+  contactName:  { type: String, default: '' },
+  email:        { type: String, default: '', lowercase: true, trim: true },
+  phone:        { type: String, default: '' },
+  userId:       { type: String, default: null },
+  agentId:      { type: String, default: null },
+  /** true si el correo ya tenía cuenta: no se creó nada, debe iniciar sesión para activar. */
+  existingAccount: { type: Boolean, default: false },
   answers:      { type: Schema.Types.Mixed, default: {} },
   // Seguimiento comercial
   notes:        [{ text: { type: String, default: '' }, at: { type: Date, default: Date.now } }],
@@ -1336,6 +1346,7 @@ const LeadSchema = new Schema({
 
 LeadSchema.index({ status: 1, createdAt: -1 });
 LeadSchema.index({ whatsapp: 1 });
+LeadSchema.index({ email: 1 });
 LeadSchema.index({ createdAt: -1 });
 
 export const Lead =

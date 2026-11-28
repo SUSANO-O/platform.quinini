@@ -334,6 +334,40 @@ export async function sendPasswordResetEmail(
   logSendFailure('password reset', await send(email, 'Recupera tu contraseña — BotIvA', html));
 }
 
+/** Cuenta creada desde /crear: el agente está listo y pausado hasta que fije su contraseña. */
+export async function sendOnboardingWelcomeEmail(
+  email: string,
+  displayName: string,
+  agentName: string,
+  token: string,
+): Promise<EmailSendResult> {
+  const url = `${APP_URL}/reset-password?token=${encodeURIComponent(token)}&welcome=1`;
+  const subject = `Tu agente ${agentName} está listo — crea tu contraseña`;
+  const html = baseTemplate(subject, `
+    ${h1('Tu agente está listo')}
+    ${p(`Hola <strong style="color:#f1f5f9;">${escapeHtml(displayName.trim() || email.split('@')[0])}</strong>,`)}
+    ${p(`Armamos <strong style="color:#f1f5f9;">${escapeHtml(agentName)}</strong> con lo que nos contaste de tu negocio.`)}
+    ${p('Crea tu contraseña para entrar a tu panel: en ese momento tu agente se activa y podrás probarlo y ponerlo en tu web o WhatsApp.')}
+    ${p('El enlace caduca en <strong style="color:#f1f5f9;">7 días</strong>.')}
+    ${btn('Crear mi contraseña y activar', url, '#0d9488')}
+    ${p('<br/><span style="font-size:13px;color:#64748b;">Si no fuiste tú, ignora este correo: la cuenta no se activa sin este paso.</span>')}
+  `);
+  return await send(email, subject, html);
+}
+
+/** El correo usado en /crear ya tenía cuenta: no se creó nada; se invita a iniciar sesión. */
+export async function sendOnboardingExistingAccountEmail(email: string, agentName: string): Promise<EmailSendResult> {
+  const url = `${APP_URL}/login?from=${encodeURIComponent('/crear?resume=1')}`;
+  const subject = `Activa tu agente ${agentName} en BotIvA`;
+  const html = baseTemplate(subject, `
+    ${h1('Ya tienes cuenta en BotIvA')}
+    ${p(`Armaste el agente <strong style="color:#f1f5f9;">${escapeHtml(agentName)}</strong>. Inicia sesión desde este mismo navegador para añadirlo a tu cuenta.`)}
+    ${btn('Iniciar sesión y activar', url, '#0d9488')}
+    ${p('<br/><span style="font-size:13px;color:#64748b;">Si no fuiste tú, ignora este correo. No cambiamos nada en tu cuenta.</span>')}
+  `);
+  return await send(email, subject, html);
+}
+
 /** Código de 6 dígitos para confirmar cambio de email (se envía al correo nuevo). */
 export async function sendEmailChangeCodeEmail(
   newEmail: string,

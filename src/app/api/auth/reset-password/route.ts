@@ -4,7 +4,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db/connection';
-import { User } from '@/lib/db/models';
+import { User, ClientAgent, Widget } from '@/lib/db/models';
 import { hashPassword } from '@/lib/auth';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
@@ -40,8 +40,19 @@ export async function POST(req: NextRequest) {
   const passwordHash = await hashPassword(password);
   await User.updateOne(
     { _id: user._id },
-    { passwordHash, hashVersion: 'v2-bcrypt', resetToken: null, resetTokenExpiry: null },
+    // Abrir el enlace del correo prueba que el correo es suyo → queda verificado.
+    { passwordHash, hashVersion: 'v2-bcrypt', resetToken: null, resetTokenExpiry: null, emailVerified: true, pendingOnboarding: false },
   );
+
+  // Cuenta creada desde /crear: su agente y widget estaban pausados hasta este momento.
+  if ((user as { pendingOnboarding?: boolean }).pendingOnboarding) {
+    const userId = String(user._id);
+    await Promise.all([
+      ClientAgent.updateMany({ userId, status: 'disabled' }, { status: 'active' }),
+      Widget.updateMany({ userId, active: false }, { active: true }),
+    ]);
+    return NextResponse.json({ ok: true, onboarding: true, message: 'Contraseña creada. Tu agente ya está activo.' });
+  }
 
   return NextResponse.json({ ok: true, message: 'Contraseña actualizada.' });
 }

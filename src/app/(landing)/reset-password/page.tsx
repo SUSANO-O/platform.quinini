@@ -11,12 +11,14 @@ function ResetPasswordContent() {
   const params = useSearchParams();
   const router = useRouter();
   const token = params.get('token') || '';
+  const welcome = params.get('welcome') === '1';
 
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [activated, setActivated] = useState(false);
   const [error, setError] = useState('');
 
   async function handleSubmit(e: React.FormEvent) {
@@ -45,7 +47,8 @@ function ResetPasswordContent() {
       return;
     }
     setSuccess(true);
-    setTimeout(() => router.push('/login'), 3000);
+    if (data.onboarding) setActivated(true);
+    setTimeout(() => router.push(data.onboarding ? '/login?from=%2Fdashboard%2Fagents' : '/login'), 3000);
   }
 
   return (
@@ -62,7 +65,7 @@ function ResetPasswordContent() {
         {success ? (
           <div className="text-center">
             <CheckCircle size={48} className="mx-auto mb-4 text-green-600" />
-            <h1 className="text-xl font-bold mb-2">Contraseña actualizada</h1>
+            <h1 className="text-xl font-bold mb-2">{activated ? '¡Tu agente ya está activo!' : 'Contraseña actualizada'}</h1>
             <p className="text-sm" style={{ color: 'var(--muted-foreground)' }}>
               Serás redirigido al login...
             </p>
@@ -70,7 +73,7 @@ function ResetPasswordContent() {
         ) : (
           <>
             <Lock size={32} className="mb-4" style={{ color: 'var(--primary)' }} />
-            <h1 className="text-[22px] font-bold mb-1.5">Nueva contraseña</h1>
+            <h1 className="text-[22px] font-bold mb-1.5">{welcome ? 'Crea tu contraseña' : 'Nueva contraseña'}</h1>
             <p className="text-[13px] mb-6" style={{ color: 'var(--muted-foreground)' }}>
               Crea una contraseña segura de al menos 8 caracteres.
             </p>

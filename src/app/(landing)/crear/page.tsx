@@ -7,7 +7,7 @@
  * dashboard: no toca nada existente.
  */
 
-import { useMemo, useState, useCallback, useEffect, Suspense } from 'react';
+import { useMemo, useState, useCallback, useEffect, useRef, Suspense } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
@@ -19,10 +19,14 @@ import {
 } from '@/lib/onboarding/quiz-config';
 import { buildAgentFromQuiz, toCreateAgentPayload } from '@/lib/onboarding/quiz-to-agent';
 import { buildContactWhatsAppUrl } from '@/lib/sales-whatsapp';
+import { TurnstileWidget } from '@/components/ui/turnstile-widget';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
+
+const CAPTCHA_ENABLED = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY);
 
 const STORAGE_KEY = 'botiva_onboarding_v1';
 
-type Phase = 'quiz' | 'building' | 'reveal';
+type Phase = 'quiz' | 'contact' | 'building' | 'reveal';
 
 const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'ref'] as const;
 const UTM_STORAGE_KEY = 'botiva_onboarding_utm';
@@ -64,7 +68,12 @@ function CrearInner() {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<QuizAnswers>({});
   const [phase, setPhase] = useState<Phase>('quiz');
+  /** Correo al que se envió el enlace de activación (cuenta creada desde el quiz). */
+  const [claimedEmail, setClaimedEmail] = useState('');
   const searchParams = useSearchParams();
+  const { user, loading: authLoading } = useAuth();
+  const userRef = useRef(user);
+  userRef.current = user;
 
   // Al volver del login (?resume=1) retomamos el reveal con las respuestas guardadas.
   useEffect(() => {
@@ -98,7 +107,8 @@ function CrearInner() {
     setIndex((i) => {
       const next = i + 1;
       if (next >= QUIZ_STEPS.length) {
-        setPhase('building');
+        // Con sesión el agente va a su cuenta; sin sesión pedimos el correo para crearle una.
+        setPhase(userRef.current ? 'building' : 'contact');
         return i;
       }
       return next;
@@ -117,7 +127,12 @@ function CrearInner() {
     } catch {
       /* sessionStorage puede fallar en modo privado — el reveal funciona igual */
     }
-    // Registra el lead (fire-and-forget; no bloquea el reveal).
+    // Sin sesión el lead ya se guardó en el paso de contacto (/api/onboarding/claim).
+    if (!userRef.current) {
+      setPhase('reveal');
+      return;
+    }
+    // Con sesión: registra el lead (fire-and-forget; no bloquea el reveal).
     try {
       const gen = buildAgentFromQuiz(answers);
       void fetch('/api/leads', {
@@ -159,8 +174,18 @@ function CrearInner() {
           setAnswer={setAnswer}
         />
       )}
+      {phase === 'contact' && (
+        <ContactView
+          answers={answers}
+          onBack={() => setPhase('quiz')}
+          onDone={(email) => {
+            setClaimedEmail(email);
+            setPhase('building');
+          }}
+        />
+      )}
       {phase === 'building' && <BuildingView onDone={finishBuilding} />}
-      {phase === 'reveal' && <RevealView answers={answers} />}
+      {phase === 'reveal' && <RevealView answers={answers} claimedEmail={authLoading || user ? '' : claimedEmail} />}
     </div>
   );
 }
@@ -469,7 +494,115 @@ function BuildingView({ onDone }: { onDone: () => void }) {
   );
 }
 
-function RevealView({ answers }: { answers: QuizAnswers }) {
+function ContactView({
+  answers,
+  onBack,
+  onDone,
+}: {
+  answers: QuizAnswers;
+  onBack: () => void;
+  onDone: (email: string) => void;
+}) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState(String(answers.whatsapp ?? ''));
+  const [cfToken, setCfToken] = useState('');
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const turnstileRef = useRef<TurnstileInstance>(null);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sending) return;
+    if (CAPTCHA_ENABLED && !cfToken) {
+      setError('Espera a que termine la verificación de seguridad.');
+      return;
+    }
+    setSending(true);
+    setError('');
+    try {
+      const res = await fetch('/api/onboarding/claim', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          contact: { name, email, phone },
+          answers: { ...answers, _utm: readUtm() },
+          cfToken,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? 'No pudimos guardar tus datos. Intenta de nuevo.');
+        turnstileRef.current?.reset();
+        setCfToken('');
+        setSending(false);
+        return;
+      }
+      onDone(email.trim().toLowerCase());
+    } catch {
+      setError('Error de red. Intenta de nuevo.');
+      setSending(false);
+    }
+  };
+
+  const field = 'w-full rounded-2xl border px-5 py-4 text-base outline-none';
+  const fieldStyle = { borderColor: 'rgba(255,255,255,0.15)', background: 'rgba(255,255,255,0.04)' };
+
+  return (
+    <>
+      <Header onBack={onBack} showBack sectionLabel="Contacto" progress={1} />
+      <main className="mx-auto flex max-w-xl flex-col items-center px-4 pt-10 pb-24 sm:pt-16">
+        <h1 className="text-center text-3xl font-semibold leading-tight sm:text-4xl">¿Dónde te enviamos tu agente?</h1>
+        <p className="mt-3 text-center text-sm text-white/60">
+          Creamos tu cuenta gratis con este correo y te mandamos el enlace para activarlo.
+        </p>
+        <form onSubmit={submit} className="mt-8 flex w-full flex-col gap-3">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tu nombre" autoComplete="name" maxLength={80} className={field} style={fieldStyle} />
+          <input
+            required
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="tu@correo.com"
+            autoComplete="email"
+            className={field}
+            style={fieldStyle}
+          />
+          <input
+            type="tel"
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="WhatsApp (opcional) · +57 300 000 0000"
+            autoComplete="tel"
+            className={field}
+            style={fieldStyle}
+          />
+          <TurnstileWidget
+            ref={turnstileRef}
+            onSuccess={setCfToken}
+            onExpire={() => setCfToken('')}
+            onError={() => { setCfToken(''); setError('Error en la verificación de seguridad. Recarga la página.'); }}
+          />
+          {error && <p className="text-sm" style={{ color: '#fca5a5' }}>{error}</p>}
+          <button
+            type="submit"
+            disabled={sending || !email.trim()}
+            className="mt-2 w-full rounded-full px-6 py-4 text-base font-semibold transition disabled:opacity-40"
+            style={{ background: '#2DD4BF', color: '#07131f' }}
+          >
+            {sending ? 'Creando tu cuenta…' : 'Crear mi agente gratis'}
+          </button>
+          <p className="text-center text-xs text-white/40">
+            Al continuar aceptas los <Link href="/terminos-y-condiciones" className="underline">términos</Link> y la{' '}
+            <Link href="/politica-de-privacidad" className="underline">política de privacidad</Link>. Sin tarjeta.
+          </p>
+        </form>
+      </main>
+    </>
+  );
+}
+
+function RevealView({ answers, claimedEmail }: { answers: QuizAnswers; claimedEmail: string }) {
   const gen = useMemo(() => buildAgentFromQuiz(answers), [answers]);
   const { user, loading } = useAuth();
   const router = useRouter();
@@ -552,6 +685,19 @@ function RevealView({ answers }: { answers: QuizAnswers }) {
           </div>
         )}
       </div>
+
+      {claimedEmail && (
+        <div
+          className="mt-8 rounded-2xl border p-5 text-left"
+          style={{ borderColor: 'rgba(45,212,191,0.4)', background: 'rgba(45,212,191,0.08)' }}
+        >
+          <p className="text-base font-semibold">📩 Revisa tu correo</p>
+          <p className="mt-1 text-sm text-white/75">
+            Te enviamos a <strong>{claimedEmail}</strong> el enlace para crear tu contraseña. Al crearla, tu agente se
+            activa y entras a tu panel. Si no lo ves, mira en spam o promociones.
+          </p>
+        </div>
+      )}
 
       <div className="mt-8 flex flex-col gap-3">
         {loading ? (

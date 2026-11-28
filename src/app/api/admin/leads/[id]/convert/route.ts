@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-auth';
 import { connectDB } from '@/lib/db/connection';
-import { User, Subscription, Lead } from '@/lib/db/models';
+import { User, Subscription, Lead, ClientAgent, Widget } from '@/lib/db/models';
 import { hashPassword, generateSecureToken } from '@/lib/auth';
 import { getAgentLimits } from '@/lib/agent-plans';
 import { createAgentFromAnswers } from '@/lib/onboarding/provision-lead';
@@ -40,8 +40,55 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   await connectDB();
 
-  const lead = await Lead.findById(id).lean() as (QuizAnswers & { _id: unknown; businessName?: string; answers?: QuizAnswers; status?: string }) | null;
+  const lead = await Lead.findById(id).lean() as (QuizAnswers & { _id: unknown; businessName?: string; agentName?: string; answers?: QuizAnswers; status?: string }) | null;
   if (!lead) return NextResponse.json({ error: 'Lead no encontrado.' }, { status: 404 });
+
+  // Lead del quiz que ya tiene cuenta (creada en /crear o preexistente): solo asignamos el plan.
+  const leadUserId = (lead as { userId?: string | null }).userId;
+  if (leadUserId) {
+    const owner = (await User.findById(leadUserId).select('_id resetToken pendingOnboarding').lean()) as
+      | { _id: unknown; resetToken?: string | null; pendingOnboarding?: boolean }
+      | null;
+    if (owner) {
+      await Subscription.updateOne(
+        { userId: leadUserId },
+        { $set: { plan, status: 'active' }, $setOnInsert: { userId: leadUserId } },
+        { upsert: true },
+      );
+      // Ventas validó al cliente: su agente funciona ya, aunque aún no haya puesto contraseña.
+      await Promise.all([
+        ClientAgent.updateMany({ userId: leadUserId, status: 'disabled' }, { status: 'active' }),
+        Widget.updateMany({ userId: leadUserId, active: false }, { active: true }),
+      ]);
+      await Lead.updateOne(
+        { _id: id },
+        {
+          $set: { status: 'converted', convertedAt: new Date() },
+          $push: { notes: { text: `Plan ${plan} asignado por admin ${adminId} (cuenta existente)`, at: new Date() } },
+        },
+      );
+      const leadAgentId = (lead as { agentId?: string | null }).agentId ?? '';
+      const w = leadAgentId
+        ? ((await Widget.findOne({ userId: leadUserId, agentId: leadAgentId }).select('_id afhubToken').lean()) as
+            | { _id: unknown; afhubToken?: string }
+            | null)
+        : null;
+      const appUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://app.botiva.space';
+      const widgetHost = process.env.WIDGET_PUBLIC_URL || 'https://botiva.space';
+      return NextResponse.json({
+        ok: true,
+        existingUser: true,
+        userId: leadUserId,
+        agentId: leadAgentId,
+        agentName: lead.agentName ?? '',
+        widgetId: w ? String(w._id) : '',
+        embedSnippet: w?.afhubToken ? buildEmbedSnippet(widgetHost, w.afhubToken) : '',
+        setPasswordUrl: owner.pendingOnboarding && owner.resetToken
+          ? `${appUrl.replace(/\/$/, '')}/reset-password?token=${owner.resetToken}&welcome=1`
+          : '',
+      });
+    }
+  }
 
   const existing = await User.findOne({ email }).lean() as { _id: unknown } | null;
   if (existing) {

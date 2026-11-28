@@ -20,6 +20,11 @@ interface LeadRow {
   agentName?: string;
   createdAt?: string;
   userId?: string;
+  contactName?: string;
+  email?: string;
+  phone?: string;
+  agentId?: string;
+  existingAccount?: boolean;
 }
 
 const PLANS = ['solo', 'team', 'plus', 'business', 'enterprise'];
@@ -77,6 +82,7 @@ export default function AdminLeadsPage() {
       } else {
         toast.success('Lead convertido: cuenta + agente + widget creados.');
         setResult({ setPasswordUrl: d.setPasswordUrl, embedSnippet: d.embedSnippet, agentName: d.agentName });
+        if (d.existingUser) toast.success('Plan asignado a la cuenta existente.');
         setActive(null);
         setEmail('');
         setPlan('plus');
@@ -107,6 +113,7 @@ export default function AdminLeadsPage() {
               <tr style={{ textAlign: 'left', color: '#64748b', borderBottom: '1px solid #e2e8f0' }}>
                 <th style={th}>Negocio</th>
                 <th style={th}>Tipo / Objetivo</th>
+                <th style={th}>Cuenta (correo)</th>
                 <th style={th}>WhatsApp</th>
                 <th style={th}>Agente</th>
                 <th style={th}>Estado</th>
@@ -119,7 +126,18 @@ export default function AdminLeadsPage() {
                 <tr key={l._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                   <td style={td}>{l.businessName || '—'}</td>
                   <td style={td}>{[l.businessType, l.goal].filter(Boolean).join(' · ') || '—'}</td>
-                  <td style={td}>{l.whatsapp || '—'}</td>
+                  <td style={td}>
+                    {l.email ? (
+                      <>
+                        {l.contactName ? <div>{l.contactName}</div> : null}
+                        <div style={{ color: '#0f172a' }}>{l.email}</div>
+                        <div style={{ fontSize: 11, color: l.existingAccount ? '#f59e0b' : '#64748b' }}>
+                          {l.existingAccount ? 'ya tenía cuenta' : l.userId ? 'cuenta creada · agente pausado hasta activar' : 'sin cuenta'}
+                        </div>
+                      </>
+                    ) : '—'}
+                  </td>
+                  <td style={td}>{l.phone || l.whatsapp || '—'}</td>
                   <td style={td}>{l.agentName || '—'}</td>
                   <td style={td}>
                     <span style={{ color: STATUS_COLOR[l.status] ?? '#64748b', fontWeight: 600 }}>{l.status}</span>
@@ -127,7 +145,7 @@ export default function AdminLeadsPage() {
                   <td style={td}>{l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '—'}</td>
                   <td style={td}>
                     {l.status !== 'converted' ? (
-                      <button onClick={() => { setActive(l); setEmail(''); }} style={btnPrimary}>Convertir</button>
+                      <button onClick={() => { setActive(l); setEmail(l.email ?? ''); }} style={btnPrimary}>{l.userId ? 'Asignar plan' : 'Convertir'}</button>
                     ) : (
                       <span style={{ color: '#22c55e', fontSize: 12 }}>✓ cuenta creada</span>
                     )}
@@ -147,8 +165,13 @@ export default function AdminLeadsPage() {
               {active.businessName || 'Negocio'} · agente “{active.agentName || '—'}”. Se creará la cuenta, su
               suscripción y su agente (con el conocimiento de su web si el plan lo permite).
             </p>
+            {active.userId && (
+              <p style={{ color: '#0f766e', fontSize: 13, marginBottom: 12 }}>
+                Este lead ya tiene cuenta ({active.email}). Solo se le asignará el plan vendido y se activará su agente.
+              </p>
+            )}
             <label style={lbl}>Correo del cliente</label>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@empresa.com" type="email" style={input} autoFocus />
+            <input readOnly={Boolean(active.userId)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@empresa.com" type="email" style={input} autoFocus />
             <label style={lbl}>Plan vendido</label>
             <select value={plan} onChange={(e) => setPlan(e.target.value)} style={input}>
               {PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
@@ -156,7 +179,7 @@ export default function AdminLeadsPage() {
             <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
               <button onClick={() => setActive(null)} disabled={converting} style={btnGhost}>Cancelar</button>
               <button onClick={convert} disabled={converting} style={btnPrimary}>
-                {converting ? 'Creando…' : 'Crear cuenta + agente'}
+                {converting ? 'Guardando…' : active.userId ? 'Asignar plan y activar' : 'Crear cuenta + agente'}
               </button>
             </div>
           </div>

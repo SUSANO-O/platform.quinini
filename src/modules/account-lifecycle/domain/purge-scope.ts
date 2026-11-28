@@ -51,6 +51,8 @@ export const PURGE_CHILDREN: readonly PurgeTarget[] = [
   { model: 'ConversationDailyLog', match: ['userId'] },
   { model: 'PlatformUsage',        match: ['userId'] },
   { model: 'ConversationPack',     match: ['userId'] },
+  /** Lead del quiz /crear: guarda correo y WhatsApp del dueño → datos personales, se borran. */
+  { model: 'Lead',                 match: ['userId'] },
 ];
 
 /** Raíces: se borran AL FINAL, en este orden. El usuario va último de todo. */

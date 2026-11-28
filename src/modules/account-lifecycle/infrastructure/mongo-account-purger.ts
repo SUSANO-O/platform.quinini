@@ -2,7 +2,7 @@ import type { Model } from 'mongoose';
 import { connectDB } from '@/lib/db/connection';
 import {
   AbTest, ClientAgent, ConversationDailyLog, ConversationFlow, ConversationPack, ConversationSession,
-  FlowConversation, InferenceMetric, PlatformUsage, RagBulkJob, RequestLog, ScheduledTask, SheetSnapshot,
+  FlowConversation, InferenceMetric, Lead, PlatformUsage, RagBulkJob, RequestLog, ScheduledTask, SheetSnapshot,
   SheetSyncUsage, Subscription, TaskExecution, User, WebhookDelivery, WebhookOutbox, Widget,
   WidgetChatLatency, WidgetFeedback, WidgetMessage, WidgetSessionContext, WidgetShare,
 } from '@/lib/db/models';
@@ -13,7 +13,7 @@ import type { IAccountPurger, PurgeCounts } from '../ports/IAccountPurger';
 /** Traducción del nombre lógico del dominio al modelo real. */
 const MODELS: Record<string, Model<unknown>> = {
   AbTest, ClientAgent, ConversationDailyLog, ConversationFlow, ConversationPack, ConversationSession,
-  FlowConversation, InferenceMetric, PlatformUsage, RagBulkJob, RequestLog, ScheduledTask, SheetSnapshot,
+  FlowConversation, InferenceMetric, Lead, PlatformUsage, RagBulkJob, RequestLog, ScheduledTask, SheetSnapshot,
   SheetSyncUsage, Subscription, TaskExecution, WebhookDelivery, WebhookOutbox, Widget, WidgetChatLatency,
   WidgetFeedback, WidgetMessage, WidgetSessionContext, WidgetShare,
 } as unknown as Record<string, Model<unknown>>;
