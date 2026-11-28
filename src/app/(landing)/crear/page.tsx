@@ -24,6 +24,34 @@ const STORAGE_KEY = 'botiva_onboarding_v1';
 
 type Phase = 'quiz' | 'building' | 'reveal';
 
+const UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'ref'] as const;
+const UTM_STORAGE_KEY = 'botiva_onboarding_utm';
+
+/** Guarda de qué red/campaña llegó el visitante (sobrevive al ir y volver del login). */
+function rememberUtm(params: URLSearchParams) {
+  const utm: Record<string, string> = {};
+  for (const k of UTM_KEYS) {
+    const v = params.get(k);
+    if (v) utm[k] = v.slice(0, 80);
+  }
+  if (!Object.keys(utm).length) return;
+  try {
+    sessionStorage.setItem(UTM_STORAGE_KEY, JSON.stringify(utm));
+  } catch {
+    /* sin sessionStorage: se pierde el origen, nada más */
+  }
+}
+
+function readUtm(): Record<string, string> {
+  try {
+    const raw = sessionStorage.getItem(UTM_STORAGE_KEY);
+    const v = raw ? (JSON.parse(raw) as unknown) : null;
+    return v && typeof v === 'object' ? (v as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
 export default function CrearPage() {
   return (
     <Suspense fallback={<div className="min-h-screen" style={{ background: '#080F1C' }} />}>
@@ -39,6 +67,10 @@ function CrearInner() {
   const searchParams = useSearchParams();
 
   // Al volver del login (?resume=1) retomamos el reveal con las respuestas guardadas.
+  useEffect(() => {
+    rememberUtm(searchParams);
+  }, [searchParams]);
+
   useEffect(() => {
     if (searchParams.get('resume') !== '1') return;
     try {
@@ -101,7 +133,7 @@ function CrearInner() {
           website: answers.website ?? '',
           whatsapp: answers.whatsapp ?? '',
           agentName: gen.name,
-          answers,
+          answers: { ...answers, _utm: readUtm() },
         }),
       }).catch(() => {});
     } catch {

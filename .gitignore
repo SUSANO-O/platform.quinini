@@ -39,3 +39,4 @@ scripts/lab-widget.generated.json
 
 # Keep BotIvA Cursor skill/rules trackable
 evals/results/
+data/widget-usage.jsonl
