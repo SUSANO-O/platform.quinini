@@ -334,6 +334,18 @@ export async function sendPasswordResetEmail(
   logSendFailure('password reset', await send(email, 'Recupera tu contraseña — BotIvA', html));
 }
 
+/** Código de 6 dígitos para validar el correo en /crear antes de crear la cuenta. */
+export async function sendOnboardingCodeEmail(email: string, code: string): Promise<EmailSendResult> {
+  const subject = `Tu código BotIvA: ${code}`;
+  const html = baseTemplate('Confirma tu correo — BotIvA', `
+    ${h1('Tu código de verificación')}
+    ${p('Escribe este código en BotIvA para seguir creando tu agente (válido 15 minutos):')}
+    <p style="margin:20px 0;font-size:28px;font-weight:800;letter-spacing:0.3em;color:#0d9488;text-align:center;">${code}</p>
+    ${p('<span style="font-size:13px;color:#64748b;">Si no fuiste tú, ignora este correo: no se crea nada sin este código.</span>')}
+  `);
+  return await send(email, subject, html);
+}
+
 /** Cuenta creada desde /crear: el agente está listo y pausado hasta que fije su contraseña. */
 export async function sendOnboardingWelcomeEmail(
   email: string,

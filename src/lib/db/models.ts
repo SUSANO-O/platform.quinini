@@ -1349,5 +1349,21 @@ LeadSchema.index({ whatsapp: 1 });
 LeadSchema.index({ email: 1 });
 LeadSchema.index({ createdAt: -1 });
 
+/**
+ * Código de 6 dígitos que /crear envía al correo antes de crear la cuenta (prueba que el correo es
+ * de quien llena el quiz). Uno por correo; caduca a los 15 min y admite 5 intentos. Solo el hash.
+ */
+const OnboardingEmailCodeSchema = new Schema({
+  email:     { type: String, required: true, lowercase: true, trim: true },
+  codeHash:  { type: String, required: true },
+  expiresAt: { type: Date, required: true },
+  attempts:  { type: Number, default: 0 },
+}, { timestamps: true, collection: 'onboarding_email_codes' });
+OnboardingEmailCodeSchema.index({ email: 1 }, { unique: true });
+OnboardingEmailCodeSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 3600 });
+
+
 export const Lead =
   mongoose.models.Lead || mongoose.model('Lead', LeadSchema);
+export const OnboardingEmailCode =
+  mongoose.models.OnboardingEmailCode || mongoose.model('OnboardingEmailCode', OnboardingEmailCodeSchema);

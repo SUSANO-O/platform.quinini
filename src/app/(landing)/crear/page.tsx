@@ -511,8 +511,29 @@ function ContactView({
   const [error, setError] = useState('');
   const turnstileRef = useRef<TurnstileInstance>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [stage, setStage] = useState<'form' | 'code'>('form');
+  const [code, setCode] = useState('');
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((n) => n - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+
+  const post = async (url: string, payload: unknown) => {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    return { ok: res.ok, error: data.error };
+  };
+
+  /** Paso 1: envía el código de 6 dígitos al correo. */
+  const sendCode = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (sending) return;
     if (CAPTCHA_ENABLED && !cfToken) {
       setError('Espera a que termine la verificación de seguridad.');
@@ -521,20 +542,37 @@ function ContactView({
     setSending(true);
     setError('');
     try {
-      const res = await fetch('/api/onboarding/claim', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          contact: { name, email, phone },
-          answers: { ...answers, _utm: readUtm() },
-          cfToken,
-        }),
+      const r = await post('/api/onboarding/code', { email, cfToken });
+      if (!r.ok) {
+        setError(r.error ?? 'No pudimos enviar el código. Intenta de nuevo.');
+      } else {
+        setStage('code');
+        setCode('');
+        setResendIn(45);
+      }
+    } catch {
+      setError('Error de red. Intenta de nuevo.');
+    } finally {
+      turnstileRef.current?.reset();
+      setCfToken('');
+      setSending(false);
+    }
+  };
+
+  /** Paso 2: valida el código y crea la cuenta con el agente. */
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (sending || code.replace(/\D/g, '').length !== 6) return;
+    setSending(true);
+    setError('');
+    try {
+      const r = await post('/api/onboarding/claim', {
+        contact: { name, email, phone },
+        answers: { ...answers, _utm: readUtm() },
+        code: code.replace(/\D/g, ''),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        setError(data.error ?? 'No pudimos guardar tus datos. Intenta de nuevo.');
-        turnstileRef.current?.reset();
-        setCfToken('');
+      if (!r.ok) {
+        setError(r.error ?? 'No pudimos crear tu cuenta. Intenta de nuevo.');
         setSending(false);
         return;
       }
@@ -554,9 +592,45 @@ function ContactView({
       <main className="mx-auto flex max-w-xl flex-col items-center px-4 pt-10 pb-24 sm:pt-16">
         <h1 className="text-center text-3xl font-semibold leading-tight sm:text-4xl">¿Dónde te enviamos tu agente?</h1>
         <p className="mt-3 text-center text-sm text-white/60">
-          Creamos tu cuenta gratis con este correo y te mandamos el enlace para activarlo.
+          Te enviamos un código para validar tu correo y crear tu cuenta gratis.
         </p>
-        <form onSubmit={submit} className="mt-8 flex w-full flex-col gap-3">
+        {stage === 'code' ? (
+          <form onSubmit={submit} className="mt-8 flex w-full flex-col gap-3">
+            <p className="text-center text-sm text-white/70">
+              Escribe el código de 6 dígitos que enviamos a <strong className="text-white">{email.trim().toLowerCase()}</strong>
+            </p>
+            <input
+              autoFocus
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/[^\d ]/g, ''))}
+              placeholder="000000"
+              className={field + ' text-center text-2xl tracking-[0.4em]'}
+              style={fieldStyle}
+            />
+            {error && <p className="text-sm" style={{ color: '#fca5a5' }}>{error}</p>}
+            <button
+              type="submit"
+              disabled={sending || code.replace(/\D/g, '').length !== 6}
+              className="mt-2 w-full rounded-full px-6 py-4 text-base font-semibold transition disabled:opacity-40"
+              style={{ background: '#2DD4BF', color: '#07131f' }}
+            >
+              {sending ? 'Creando tu cuenta…' : 'Validar y crear mi agente'}
+            </button>
+            <div className="flex justify-between text-sm text-white/60">
+              <button type="button" className="underline" onClick={() => { setStage('form'); setError(''); }}>
+                Cambiar correo
+              </button>
+              <button type="button" className="underline disabled:no-underline disabled:opacity-50" disabled={resendIn > 0 || sending} onClick={() => { setStage('form'); setError('Confirma la verificación y pulsa “Enviar código” otra vez.'); }}>
+                {resendIn > 0 ? `Reenviar en ${resendIn}s` : 'Reenviar código'}
+              </button>
+            </div>
+            <p className="text-center text-xs text-white/40">Si no lo ves, revisa spam o promociones. Vence en 15 minutos.</p>
+          </form>
+        ) : (
+        <form onSubmit={sendCode} className="mt-8 flex w-full flex-col gap-3">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Tu nombre" autoComplete="name" maxLength={80} className={field} style={fieldStyle} />
           <input
             required
@@ -590,13 +664,14 @@ function ContactView({
             className="mt-2 w-full rounded-full px-6 py-4 text-base font-semibold transition disabled:opacity-40"
             style={{ background: '#2DD4BF', color: '#07131f' }}
           >
-            {sending ? 'Creando tu cuenta…' : 'Crear mi agente gratis'}
+            {sending ? 'Enviando código…' : 'Enviarme el código'}
           </button>
           <p className="text-center text-xs text-white/40">
             Al continuar aceptas los <Link href="/terminos-y-condiciones" className="underline">términos</Link> y la{' '}
             <Link href="/politica-de-privacidad" className="underline">política de privacidad</Link>. Sin tarjeta.
           </p>
         </form>
+        )}
       </main>
     </>
   );

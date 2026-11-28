@@ -29,3 +29,18 @@ describe('parseClaimContact (/crear paso de contacto)', () => {
     expect(normalizeClaimEmail('  X@Y.Z ')).toBe('x@y.z');
   });
 });
+
+import { normalizeOnboardingCode, ONBOARDING_CODE_MAX_ATTEMPTS, ONBOARDING_CODE_TTL_MS } from '@/lib/onboarding/claim-contact';
+
+describe('código de verificación de /crear', () => {
+  it('acepta exactamente 6 dígitos (tolera espacios)', () => {
+    expect(normalizeOnboardingCode('123 456')).toBe('123456');
+    expect(normalizeOnboardingCode('12345')).toBe('');
+    expect(normalizeOnboardingCode('12345a')).toBe('');
+    expect(normalizeOnboardingCode(123456 as unknown)).toBe('');
+  });
+  it('límites razonables', () => {
+    expect(ONBOARDING_CODE_MAX_ATTEMPTS).toBe(5);
+    expect(ONBOARDING_CODE_TTL_MS).toBe(15 * 60 * 1000);
+  });
+});

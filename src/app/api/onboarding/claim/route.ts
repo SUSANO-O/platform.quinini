@@ -1,8 +1,9 @@
 /**
  * POST /api/onboarding/claim — paso final de /crear: guarda el lead y le crea la cuenta al dueño.
  *
- * Body: { contact: { name?, email, phone? }, answers, cfToken? }
- * - Correo nuevo → usuario (sin plan de pago, correo sin verificar) + agente + widget, AMBOS PAUSADOS
+ * Body: { contact: { name?, email, phone? }, answers, code }  (code = el que envió /api/onboarding/code)
+ * - Sin el código correcto del correo no se crea nada (correo validado ANTES de continuar).
+ * - Correo nuevo → usuario (sin plan de pago, correo verificado) + agente + widget, AMBOS PAUSADOS
  *   hasta que abra el enlace del correo y fije su contraseña (eso verifica el correo y los activa).
  *   Así una cuenta falsa no gasta IA ni el correo de otra persona queda usable sin su confirmación.
  * - Correo ya registrado → no crea ni toca nada; le enviamos un correo para iniciar sesión.
@@ -14,7 +15,7 @@ import { connectDB } from '@/lib/db/connection';
 import { User, Lead, ClientAgent, Widget } from '@/lib/db/models';
 import { hashPassword, generateSecureToken } from '@/lib/auth';
 import { checkRateLimitAsync, getClientIp } from '@/lib/rate-limit';
-import { verifyTurnstile } from '@/lib/turnstile';
+import { consumeOnboardingCode } from '@/lib/onboarding/onboarding-code';
 import { parseClaimContact } from '@/lib/onboarding/claim-contact';
 import { buildAgentFromQuiz } from '@/lib/onboarding/quiz-to-agent';
 import { createAgentFromAnswers } from '@/lib/onboarding/provision-lead';
@@ -44,20 +45,21 @@ export async function POST(req: NextRequest) {
   if (!parsed.ok) return NextResponse.json({ error: parsed.error, field: parsed.field }, { status: 400 });
   const { name, email, phone } = parsed.contact;
 
-  if (!(await verifyTurnstile(typeof body.cfToken === 'string' ? body.cfToken : undefined, ip))) {
-    return NextResponse.json({ error: 'Verificación de seguridad fallida. Recarga e intenta de nuevo.' }, { status: 400 });
+  await connectDB();
+  const check = await consumeOnboardingCode(email, body.code);
+  if (check !== 'ok') {
+    const msg =
+      check === 'invalid' ? 'El código no es correcto. Revísalo e intenta de nuevo.'
+      : check === 'locked' ? 'Demasiados intentos con este código. Pide uno nuevo.'
+      : 'El código venció. Pide uno nuevo.';
+    return NextResponse.json({ error: msg, field: 'code', reason: check }, { status: 400 });
   }
-
-  // Un mismo correo no recibe más de 3 de estos correos al día (evita usar BotIvA para spamear a alguien).
-  const rlMail = await checkRateLimitAsync('onboarding-claim-email', email, 3, 24 * 60 * 60 * 1000);
-  if (!rlMail.success) return NextResponse.json(SENT);
 
   const answers: QuizAnswers =
     body.answers && typeof body.answers === 'object' ? (body.answers as QuizAnswers) : {};
   const gen = buildAgentFromQuiz(answers);
   const businessName = str(answers.businessName, 120);
 
-  await connectDB();
   const lead = await Lead.create({
     source: 'onboarding-quiz',
     status: 'new',
@@ -93,7 +95,7 @@ export async function POST(req: NextRequest) {
     passwordHash: await hashPassword(generateSecureToken()),
     hashVersion: 'v2-bcrypt',
     displayName: (name || businessName || email.split('@')[0]).slice(0, 120),
-    emailVerified: false,
+    emailVerified: true, // validó el código enviado a este correo
     role: 'user',
     resetToken,
     resetTokenExpiry: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),

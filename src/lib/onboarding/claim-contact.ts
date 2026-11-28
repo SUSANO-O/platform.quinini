@@ -32,3 +32,12 @@ export function parseClaimContact(
   const name = typeof b.name === 'string' ? b.name.replace(/[<>]/g, '').trim().slice(0, 80) : '';
   return { ok: true, contact: { name, email, phone } };
 }
+
+export const ONBOARDING_CODE_TTL_MS = 15 * 60 * 1000;
+export const ONBOARDING_CODE_MAX_ATTEMPTS = 5;
+
+/** Código ingresado: 6 dígitos (tolera espacios). Vacío si no lo es. */
+export function normalizeOnboardingCode(v: unknown): string {
+  const d = typeof v === 'string' ? v.replace(/\s/g, '') : '';
+  return /^\d{6}$/.test(d) ? d : '';
+}
