@@ -16,7 +16,8 @@ COPY . .
 # Si no se pasan aquí como --build-arg, quedan vacías en producción y rompen, p.ej.,
 # el CAPTCHA de Turnstile (el widget no carga → login da 400). No son secretos:
 # viajan al navegador por diseño.
-ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
+# Site key PÚBLICA del widget Turnstile "BotIvA" (hostname botiva.space y subdominios). No es secreta.
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=0x4AAAAAADXYb8JlopS9-PpD
 ARG NEXT_PUBLIC_AGENTFLOW_API_URL
 ARG NEXT_PUBLIC_AGENTFLOWHUB_URL
 ARG NEXT_PUBLIC_APP_URL
