@@ -41,6 +41,14 @@ export function DateRangePicker({ value, onChange }: Props) {
     setCustomTo(toColombiaDateInput(value.to));
   }, [value.from, value.to]);
 
+  // En móvil el botón del asistente (z-index máximo) quedaba encima de la hoja y tapaba "Hasta" y
+  // "Aplicar": mientras la hoja está abierta se oculta (clase en <body>, ver globals.css).
+  useEffect(() => {
+    if (!open || !isMobile) return;
+    document.body.classList.add('dashboard-sheet-open');
+    return () => document.body.classList.remove('dashboard-sheet-open');
+  }, [open, isMobile]);
+
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {

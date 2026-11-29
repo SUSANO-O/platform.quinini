@@ -12529,3 +12529,8 @@ html[data-theme='light'] {
 [data-landing-theme="dark"] .landing-page--saas .landing-widget-benefit__title {
   color: #f1f5f9;
 }
+
+/* Hoja inferior abierta en móvil (filtro de fechas): el asistente flotante no la tapa. */
+body.dashboard-sheet-open [id^="biv-widget-root-"] {
+  display: none !important;
+}
