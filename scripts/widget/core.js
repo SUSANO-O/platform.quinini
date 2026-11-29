@@ -2596,10 +2596,20 @@
       }
     }
 
+    function shortcutsNarrowViewport() {
+      try {
+        return !!(window.matchMedia && window.matchMedia('(max-width: 820px)').matches);
+      } catch (_) {
+        return false;
+      }
+    }
+
     function syncShortcutsPresentation() {
       if (!hasShortcuts) return;
+      // En móvil la barra lateral de accesos se apilaba arriba y aplastaba los mensajes (sobre todo
+      // con muchos accesos y el teclado abierto): ahí se usa el botón + ventana, como en el widget normal.
       var isFullscreen =
-        chatLayout === 'sidebar' && sidebarSize === 'fullscreen';
+        chatLayout === 'sidebar' && sidebarSize === 'fullscreen' && !shortcutsNarrowViewport();
       chat.classList.toggle('afhub-chat--has-shortcuts', isFullscreen);
       if (shortcutsWrap) {
         shortcutsWrap.style.display = isFullscreen ? 'flex' : 'none';
@@ -2608,6 +2618,14 @@
         shortcutsBtn.style.display = isFullscreen ? 'none' : '';
       }
       if (isFullscreen) closeShortcutsModal();
+    }
+
+    if (hasShortcuts) {
+      var shortcutsResizeT = null;
+      window.addEventListener('resize', function () {
+        clearTimeout(shortcutsResizeT);
+        shortcutsResizeT = setTimeout(syncShortcutsPresentation, 150);
+      });
     }
 
     if (hasShortcuts) {
@@ -9963,8 +9981,9 @@
         'flex:0 0 auto;min-width:128px;padding:11px 22px;border-radius:12px;' +
         'box-shadow:0 6px 18px ' + cfg.color + '2e;' +
       '}' +
-      '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-shortcuts-btn,' +
-      '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-shortcuts-overlay { display:none !important; }' +
+      '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen.afhub-chat--has-shortcuts .afhub-shortcuts-btn,' +
+      '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen.afhub-chat--has-shortcuts .afhub-shortcuts-overlay { display:none !important; }' +
+      '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-shortcuts-overlay,' +
       '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-handoff-overlay,' +
       '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-ticket-overlay,' +
       '#' + rootId + ' .afhub-chat.afhub-chat--fullscreen .afhub-scrim-local {' +
