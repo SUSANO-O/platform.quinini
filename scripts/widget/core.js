@@ -6880,8 +6880,11 @@
                 // Antes se BORRABA la burbuja y volvía "pensando": el texto aparecía y desaparecía y
                 // parecía que algo había fallado. Ahora queda atenuada mientras el agente sigue
                 // trabajando y la respuesta real la reemplaza en el mismo lugar.
+                // El borrador se oculta: solo se muestra la respuesta final (con datos consultados).
+                // (la clase la oculta por CSS; reaparece al llegar el primer token de la respuesta real)
                 if (streamBubble) streamBubble.classList.add('afhub-msg--superseded');
-                else if (!document.getElementById(typingId)) showTyping();
+                if (!document.getElementById(typingId)) showTyping('Consultando tus datos…', 'hub');
+                else updateTypingStatus('Consultando tus datos…', 'hub');
               } else if (evt.type === 'done') {
                 streamDoneEvt = evt;
                 hideTyping();
@@ -10104,7 +10107,7 @@
       '#' + rootId + ' .afhub-date-divider span { display:inline-block; font-size:10px; font-weight:600; letter-spacing:.03em; text-transform:capitalize; color:#94a3b8; background:rgba(255,255,255,.42); padding:4px 11px; border-radius:999px; border:none; box-shadow:0 1px 4px rgba(15,23,42,.04); }' +
       '#' + rootId + ' .afhub-msg { max-width:86%; padding:11px 15px; border-radius:18px; font-size:14.5px; line-height:1.58; letter-spacing:-.012em; word-wrap:break-word; animation:afhub-msg-fade-in .28s ' + macSpring + ' both; position:relative; -webkit-backdrop-filter:none; backdrop-filter:none; }' +
       '#' + rootId + ' .afhub-msg--streaming { animation:none !important; opacity:1 !important; transform:none !important; }' +
-      '#' + rootId + ' .afhub-msg--streaming.afhub-msg--superseded .afhub-msg-text { opacity:.5; transition:opacity .25s ease; }' +
+      '#' + rootId + ' .afhub-msg--streaming.afhub-msg--superseded { display:none !important; }' +
       '#' + rootId + ' .afhub-msg.user { white-space:pre-wrap; background:' + userBubbleBg + '; color:' + userBubbleColor + '; align-self:flex-end; border-radius:18px 18px 6px 18px; border:' + userBubbleBorder + '; box-shadow:' + userBubbleShadow + '; }' +
       '#' + rootId + ' .afhub-msg-rich { white-space:normal; }' +
       '#' + rootId + ' .afhub-msg--streaming .afhub-msg-text::after { content:""; display:inline-block; width:2px; height:.95em; margin-left:2px; vertical-align:text-bottom; background:currentColor; opacity:.45; animation:afhub-stream-cursor 1.05s step-end infinite; }' +
