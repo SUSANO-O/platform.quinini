@@ -1371,7 +1371,33 @@
     return { url: trimmed, trail: trail };
   }
 
+  // Coordenadas "lat, lng" con ≥4 decimales (evita precios tipo 1.500, 2.000).
+  var COORD_RE_SRC = '(?:^|(?<![\\d.\\-]))(-?\\d{1,2}\\.\\d{4,})\\s*,\\s*(-?\\d{1,3}\\.\\d{4,})(?![\\d.])';
+
+  function mapsUrlFor(lat, lng) {
+    return 'https://www.google.com/maps/search/?api=1&amp;query=' + lat + ',' + lng;
+  }
+
+  function linkifyCoordsInPlainEsc(seg) {
+    var re;
+    try { re = new RegExp(COORD_RE_SRC, 'g'); } catch (e) { return seg; }
+    return seg.replace(re, function (m, la, ln) {
+      var lat = parseFloat(la), lng = parseFloat(ln);
+      if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return m;
+      var lead = m.slice(0, m.indexOf(la));
+      return lead + '<a href="' + mapsUrlFor(la, ln) + '" target="_blank" rel="noopener noreferrer" class="afhub-msg-link afhub-msg-link--map">📍 ' + la + ', ' + ln + '</a>';
+    });
+  }
+
   function linkifyEscapedText(esc) {
+    var withUrls = linkifyUrlsEscapedText(esc);
+    // Solo fuera de <a>…</a> y de etiquetas.
+    return withUrls.split(/(<a\b[^>]*>[\s\S]*?<\/a>|<[^>]+>)/g).map(function (seg, i) {
+      return i % 2 ? seg : linkifyCoordsInPlainEsc(seg);
+    }).join('');
+  }
+
+  function linkifyUrlsEscapedText(esc) {
     return String(esc || '').replace(/(https?:\/\/[^\s<>&"]+)/gi, function (raw) {
       var parts = trimUrlTrailingPunctuation(raw);
       var href = parts.url;
