@@ -1385,7 +1385,7 @@
       var lat = parseFloat(la), lng = parseFloat(ln);
       if (!(Math.abs(lat) <= 90 && Math.abs(lng) <= 180)) return m;
       var lead = m.slice(0, m.indexOf(la));
-      return lead + '<a href="' + mapsUrlFor(la, ln) + '" target="_blank" rel="noopener noreferrer" class="afhub-msg-link afhub-msg-link--map">📍 ' + la + ', ' + ln + '</a>';
+      return lead + '<a href="' + mapsUrlFor(la, ln) + '" target="_blank" rel="noopener noreferrer" class="afhub-msg-link afhub-msg-link--map" title="' + la + ', ' + ln + '"><span aria-hidden="true">📍</span> Ver en el mapa</a>';
     });
   }
 
@@ -10137,6 +10137,8 @@
       '#' + rootId + ' .afhub-msg-rich em { font-style:italic; opacity:.95; }' +
       '#' + rootId + ' .afhub-msg-link { color:' + cfg.color + '; text-decoration:underline; word-break:break-all; }' +
       '#' + rootId + ' .afhub-msg-link:hover { filter:brightness(0.92); }' +
+      '#' + rootId + ' .afhub-msg-link--map { display:inline-flex; align-items:center; gap:4px; margin-top:6px; font-weight:600; text-decoration:none; word-break:normal; white-space:nowrap; }' +
+      '#' + rootId + ' .afhub-msg-link--map:hover { text-decoration:underline; }' +
       '#' + rootId + ' .afhub-msg.user .afhub-msg-link { color:' + cfg.color + '; }' +
       '#' + rootId + ' .afhub-msg-copy-btn { width:24px; height:24px; opacity:1; }' +
       '#' + rootId + ' .afhub-msg-copy-btn svg { width:13px; height:13px; }' +
