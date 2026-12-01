@@ -10082,6 +10082,13 @@
       '#' + rootId + ' .afhub-settings-item { display:flex; align-items:center; gap:8px; width:100%; padding:7px 10px; background:transparent; border:none; border-radius:6px; color:#1c1c1e; font-size:13px; font-weight:400; letter-spacing:-.01em; cursor:pointer; text-align:left; min-height:28px; font-family:inherit; }' +
       '#' + rootId + ' .afhub-settings-item:hover { background:rgba(0,122,255,.12); color:#007aff; }' +
       '#' + rootId + ' .afhub-settings-item svg { width:16px; height:16px; flex-shrink:0; }' +
+      /* Modo claro blindado: la web anfitriona (p. ej. la app de Tribu) no puede atenuar ni aclarar el menú. */
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-menu { background:#ffffff !important; opacity:1 !important; filter:none !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item { color:#1c1c1e !important; -webkit-text-fill-color:#1c1c1e !important; opacity:1 !important; filter:none !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item span { color:inherit !important; -webkit-text-fill-color:inherit !important; opacity:1 !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item svg { color:#3a3a3c !important; opacity:1 !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item:hover { background:rgba(0,122,255,.10) !important; color:#007aff !important; -webkit-text-fill-color:#007aff !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item:hover svg { color:#007aff !important; }' +
       '#' + rootId + ' .afhub-settings-clear { color:#dc2626; }' +
       '#' + rootId + ' .afhub-settings-clear:hover { background:rgba(220,38,38,.08); }' +
       '#' + rootId + ' .afhub-history-search { flex:none; padding:8px 12px 0; background:transparent; z-index:3; }' +
