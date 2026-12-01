@@ -6,6 +6,7 @@
  * ventas elige el correo y el plan vendido, y el servidor provisiona todo desde la data del lead.
  */
 
+import { DEMO_DAY_PRESETS, DEMO_DAYS_MIN, DEMO_DAYS_MAX } from '@/lib/admin-demo-plan';
 import { useEffect, useState, useCallback } from 'react';
 import { toast } from 'sonner';
 
@@ -43,6 +44,8 @@ export default function AdminLeadsPage() {
   const [active, setActive] = useState<LeadRow | null>(null);
   const [email, setEmail] = useState('');
   const [plan, setPlan] = useState('plus');
+  const [mode, setMode] = useState<'sale' | 'demo'>('sale');
+  const [demoDays, setDemoDays] = useState(14);
   const [converting, setConverting] = useState(false);
   const [result, setResult] = useState<{ setPasswordUrl?: string; embedSnippet?: string; agentName?: string } | null>(null);
 
@@ -74,7 +77,7 @@ export default function AdminLeadsPage() {
       const r = await fetch(`/api/admin/leads/${active._id}/convert`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, plan, displayName: active.businessName }),
+        body: JSON.stringify({ email, plan, displayName: active.businessName, demoDays: mode === 'demo' ? demoDays : 0 }),
       });
       const d = await r.json();
       if (!r.ok && r.status !== 207) {
@@ -86,6 +89,8 @@ export default function AdminLeadsPage() {
         setActive(null);
         setEmail('');
         setPlan('plus');
+        setMode('sale');
+        setDemoDays(14);
         load();
       }
     } catch {
@@ -93,7 +98,7 @@ export default function AdminLeadsPage() {
     } finally {
       setConverting(false);
     }
-  }, [active, email, plan, load]);
+  }, [active, email, plan, mode, demoDays, load]);
 
   return (
     <div style={{ padding: 24, maxWidth: 1100, margin: '0 auto' }}>
@@ -176,10 +181,33 @@ export default function AdminLeadsPage() {
             <select value={plan} onChange={(e) => setPlan(e.target.value)} style={input}>
               {PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
             </select>
+            <label style={lbl}>Tipo de alta</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button type="button" onClick={() => setMode('sale')} style={mode === 'sale' ? btnPrimary : btnGhost}>Venta</button>
+              <button type="button" onClick={() => setMode('demo')} style={mode === 'demo' ? btnPrimary : btnGhost}>Demo</button>
+            </div>
+            {mode === 'demo' && (
+              <>
+                <label style={lbl}>Días de demo</label>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  {DEMO_DAY_PRESETS.map((d) => (
+                    <button key={d} type="button" onClick={() => setDemoDays(d)} style={demoDays === d ? btnPrimary : btnGhost}>{d} días</button>
+                  ))}
+                  <input
+                    type="number" min={DEMO_DAYS_MIN} max={DEMO_DAYS_MAX} value={demoDays}
+                    onChange={(e) => setDemoDays(Math.max(DEMO_DAYS_MIN, Math.min(DEMO_DAYS_MAX, Number(e.target.value) || DEMO_DAYS_MIN)))}
+                    style={{ ...input, width: 90 }} aria-label="Días de demo"
+                  />
+                </div>
+                <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
+                  Plan {plan} gratis hasta el {new Date(Date.now() + demoDays * 86_400_000).toLocaleDateString('es')}. Al vencer pasa a Free (no se borra nada).
+                </p>
+              </>
+            )}
             <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
               <button onClick={() => setActive(null)} disabled={converting} style={btnGhost}>Cancelar</button>
               <button onClick={convert} disabled={converting} style={btnPrimary}>
-                {converting ? 'Guardando…' : active.userId ? 'Asignar plan y activar' : 'Crear cuenta + agente'}
+                {converting ? 'Guardando…' : mode === 'demo' ? `Activar demo ${demoDays} días` : active.userId ? 'Asignar plan y activar' : 'Crear cuenta + agente'}
               </button>
             </div>
           </div>

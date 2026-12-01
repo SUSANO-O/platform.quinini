@@ -29,7 +29,7 @@ import { dashboardMuiTheme, dashboardMuiThemeDark } from '@/theme/dashboard-mui-
 import { DashboardThemeProvider, useDashboardTheme } from '@/hooks/use-dashboard-theme';
 
 import { CHECKOUT_UPGRADE_PLAN_IDS, PLAN_DISPLAY, effectiveProductPlan, isApiOnlyDashboardPath, isApiOnlyPlan } from '@/lib/plan-catalog';
-import { buildTrialExpiredWhatsAppUrl } from '@/lib/sales-whatsapp';
+import { buildTrialExpiredWhatsAppUrl, buildContactWhatsAppUrl, SALES_WHATSAPP_DISPLAY } from '@/lib/sales-whatsapp';
 
 const SIDEBAR_COLLAPSED_KEY = 'dashboard-sidebar-collapsed';
 
@@ -241,6 +241,22 @@ function PricingGate({
             );
           })}
         </Stack>
+
+        <Button
+          component="a"
+          href={buildContactWhatsAppUrl('mi suscripción de BotIvA no está activa y quiero hablar con un asesor')}
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="contained"
+          color="success"
+          fullWidth
+          sx={{ mb: 0.75 }}
+        >
+          💬 Hablar con un asesor por WhatsApp
+        </Button>
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5, textAlign: 'center' }}>
+          WhatsApp: {SALES_WHATSAPP_DISPLAY}
+        </Typography>
 
         <Button
           type="button"

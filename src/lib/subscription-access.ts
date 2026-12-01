@@ -44,6 +44,29 @@ export function graceEndsAtSeconds(doc: Pick<AccessDoc, 'currentPeriodEnd' | 'st
   return doc.currentPeriodEnd + GRACE_PERIOD_SECONDS;
 }
 
+/**
+ * Demo asignada por un administrador (sin pasarela): `status: 'trialing'` + `trialEndsAt`.
+ * Da acceso al plan hasta esa fecha; al vencer, la cuenta cae a Free.
+ */
+export function isAdminDemoActive(
+  doc: { status?: string; trialEndsAt?: unknown; adminDemo?: unknown; lsSubscriptionId?: string | null; paddleSubscriptionId?: string | null },
+  nowMs = Date.now(),
+): boolean {
+  if (doc.status !== 'trialing' || doc.adminDemo !== true) return false;
+  if (doc.lsSubscriptionId || doc.paddleSubscriptionId) return false;
+  if (!doc.trialEndsAt) return false;
+  const end = new Date(doc.trialEndsAt as string | number | Date).getTime();
+  return Number.isFinite(end) && end > nowMs;
+}
+
+/** Trial sin pasarela ya vencido: debe tratarse como Free. */
+export function isAdminDemoExpired(
+  doc: { status?: string; trialEndsAt?: unknown; adminDemo?: unknown; lsSubscriptionId?: string | null; paddleSubscriptionId?: string | null },
+  nowMs = Date.now(),
+): boolean {
+  return doc.status === 'trialing' && doc.adminDemo === true && !doc.lsSubscriptionId && !doc.paddleSubscriptionId && !isAdminDemoActive(doc, nowMs);
+}
+
 /** Acceso solo con plan de pago vigente (sin plan Free ni trials de producto). */
 export function resolveSubscriptionAccess(doc: AccessDoc, nowMs = Date.now()) {
   const nowSec = nowMs / 1000;
@@ -54,6 +77,7 @@ export function resolveSubscriptionAccess(doc: AccessDoc, nowMs = Date.now()) {
   const statusAllowsAccess =
     doc.status === 'active' ||
     (doc.status === 'trialing' && hasBillingProvider) ||
+    isAdminDemoActive(doc, nowMs) ||
     doc.status === 'past_due' ||
     (doc.status === 'incomplete' && paidPlan && hasBillingProvider);
 
@@ -63,13 +87,16 @@ export function resolveSubscriptionAccess(doc: AccessDoc, nowMs = Date.now()) {
   const inGracePeriod =
     paidPlan && periodExpired && graceEndsAt > 0 && nowSec <= graceEndsAt && doc.status !== 'canceled';
 
+  const adminDemo = paidPlan && isAdminDemoActive(doc, nowMs);
   const isPaidActive = (paidPlan && !periodExpired && statusAllowsAccess) || inGracePeriod;
 
   return {
     hasAccess: isPaidActive,
     isPremium: isPaidActive,
-    isTrialActive: false,
-    trialDaysRemaining: 0,
+    isTrialActive: adminDemo,
+    trialDaysRemaining: adminDemo
+      ? Math.max(0, Math.ceil((new Date(doc.trialEndsAt as string).getTime() - nowMs) / 86_400_000))
+      : 0,
     hasStripeSubscription: hasBillingProvider,
     /** true mientras corre la cortesía posterior al vencimiento. */
     inGracePeriod,

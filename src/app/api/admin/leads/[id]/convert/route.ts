@@ -13,6 +13,7 @@ import { connectDB } from '@/lib/db/connection';
 import { User, Subscription, Lead, ClientAgent, Widget } from '@/lib/db/models';
 import { hashPassword, generateSecureToken } from '@/lib/auth';
 import { getAgentLimits } from '@/lib/agent-plans';
+import { parseDemoDays, subscriptionFieldsForConvert, DEMO_DAYS_MIN, DEMO_DAYS_MAX } from '@/lib/admin-demo-plan';
 import { createAgentFromAnswers } from '@/lib/onboarding/provision-lead';
 import { buildEmbedSnippet } from '@/lib/quick-start-setup';
 import type { QuizAnswers } from '@/lib/onboarding/quiz-config';
@@ -27,7 +28,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!adminId) return NextResponse.json({ error: 'Solo administradores.' }, { status: 403 });
 
   const { id } = await ctx.params;
-  const body = (await req.json().catch(() => null)) as { email?: string; plan?: string; displayName?: string } | null;
+  const body = (await req.json().catch(() => null)) as { email?: string; plan?: string; displayName?: string; demoDays?: unknown } | null;
+  const demoDays = parseDemoDays(body?.demoDays);
+  if (Number.isNaN(demoDays)) {
+    return NextResponse.json({ error: `Días de demo inválidos (${DEMO_DAYS_MIN}–${DEMO_DAYS_MAX}).` }, { status: 400 });
+  }
+  const subFields = () => subscriptionFieldsForConvert((body?.plan ?? '').trim().toLowerCase(), demoDays);
+  const saleLabel = (p: string) => (demoDays ? `Demo ${p} ${demoDays} días` : `Plan ${p}`);
   const email = (body?.email ?? '').trim().toLowerCase();
   const plan = (body?.plan ?? '').trim().toLowerCase();
 
@@ -52,7 +59,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (owner) {
       await Subscription.updateOne(
         { userId: leadUserId },
-        { $set: { plan, status: 'active' }, $setOnInsert: { userId: leadUserId } },
+        { $set: subFields(), $setOnInsert: { userId: leadUserId } },
         { upsert: true },
       );
       // Ventas validó al cliente: su agente funciona ya, aunque aún no haya puesto contraseña.
@@ -64,7 +71,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         { _id: id },
         {
           $set: { status: 'converted', convertedAt: new Date() },
-          $push: { notes: { text: `Plan ${plan} asignado por admin ${adminId} (cuenta existente)`, at: new Date() } },
+          $push: { notes: { text: `${saleLabel(plan)} asignado por admin ${adminId} (cuenta existente)`, at: new Date() } },
         },
       );
       const leadAgentId = (lead as { agentId?: string | null }).agentId ?? '';
@@ -115,7 +122,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const userId = user._id.toString();
 
   // ── Suscripción con el plan vendido ──
-  await Subscription.create({ userId, plan, status: 'active' });
+  await Subscription.create({ userId, ...subFields() });
 
   // ── Agente desde la data del lead (scrapea la web si el plan lo permite) ──
   const answers: QuizAnswers = (lead.answers && typeof lead.answers === 'object' ? lead.answers : (lead as QuizAnswers)) ?? {};
@@ -148,7 +155,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     { _id: id },
     {
       $set: { status: 'converted', convertedAt: new Date(), userId, agentName },
-      $push: { notes: { text: `Convertido por admin ${adminId} → plan ${plan}`, at: new Date() } },
+      $push: { notes: { text: `Convertido por admin ${adminId} → ${saleLabel(plan)}`, at: new Date() } },
     },
   );
 

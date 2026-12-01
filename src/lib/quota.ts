@@ -1,3 +1,4 @@
+import { isAdminDemoExpired } from './subscription-access';
 /**
  * Verifica cupo de conversaciones por pool (agentes/widget vs API REST).
  * Suma: cuota base del plan + packs activos (solo pool agentes por ahora).
@@ -53,17 +54,21 @@ export async function checkConversationQuota(
   await connectDB();
 
   const sub = (await Subscription.findOne({ userId })
-    .select({ plan: 1, status: 1, quotaWarningSentMonth: 1, features: 1 })
+    .select({ plan: 1, status: 1, quotaWarningSentMonth: 1, features: 1, trialEndsAt: 1, adminDemo: 1, lsSubscriptionId: 1, paddleSubscriptionId: 1 })
     .lean()) as {
       plan?: string;
       status?: string;
+      trialEndsAt?: Date | null; adminDemo?: boolean;
+      lsSubscriptionId?: string | null;
+      paddleSubscriptionId?: string | null;
       quotaWarningSentMonth?: string;
       features?: string[];
     } | null;
 
   const plan = sub?.plan ?? 'free';
   const status = sub?.status ?? 'free';
-  const effectivePlan = ['active', 'trialing'].includes(status) ? plan : 'free';
+  const effectivePlan =
+    ['active', 'trialing'].includes(status) && !(sub && isAdminDemoExpired(sub)) ? plan : 'free';
   const features = sub?.features ?? [];
   const devBypass = isLocalDevLimitsBypass();
 
@@ -191,9 +196,9 @@ export async function consumePackConversation(userId: string): Promise<void> {
     .reduce((sum, l) => sum + (l.count ?? 0), 0);
 
   const sub = (await Subscription.findOne({ userId })
-    .select({ plan: 1, status: 1 })
-    .lean()) as { plan?: string; status?: string } | null;
-  const effectivePlan = ['active', 'trialing'].includes(sub?.status || '')
+    .select({ plan: 1, status: 1, trialEndsAt: 1, adminDemo: 1, lsSubscriptionId: 1, paddleSubscriptionId: 1 })
+    .lean()) as { plan?: string; status?: string; trialEndsAt?: Date | null; adminDemo?: boolean; lsSubscriptionId?: string | null; paddleSubscriptionId?: string | null } | null;
+  const effectivePlan = ['active', 'trialing'].includes(sub?.status || '') && !(sub && isAdminDemoExpired(sub))
     ? (sub?.plan || 'free')
     : 'free';
   const baseLimit = getConversationLimitForPool(effectivePlan, 'agents');

@@ -113,6 +113,8 @@ const SubscriptionSchema = new Schema({
   cancelAtPeriodEnd: { type: Boolean, default: false },
   trialStartedAt:   { type: Date, default: null },
   trialEndsAt:      { type: Date, default: null },
+  /** Demo asignada por un admin desde Leads (trialing sin pasarela que sí da acceso hasta trialEndsAt). */
+  adminDemo:        { type: Boolean, default: false },
   /** Mes (“YYYY-MM”) en que se envió la alerta de 80% de cuota. Evita envíos repetidos. */
   quotaWarningSentMonth: { type: String, default: null },
   /** Historial de recordatorios de vencimiento enviados para evitar duplicados (trial/renovacion). */
