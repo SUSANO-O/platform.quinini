@@ -4503,7 +4503,8 @@
       if (busy) {
         inputComposer.classList.add('afhub-input-composer--agent-busy');
         inputComposer.classList.remove('afhub-input-composer--typing', 'afhub-input-composer--type-pulse');
-        if (input && typeof input.blur === 'function') input.blur();
+        // Ya no se quita el foco: el visitante puede seguir escribiendo mientras el agente responde
+        // (el mensaje se encola) y no tiene que volver a tocar el campo.
       } else {
         inputComposer.classList.remove('afhub-input-composer--agent-busy');
       }
