@@ -1389,6 +1389,9 @@
     });
   }
 
+  /** false: el texto en vivo no se pinta como burbuja (solo la respuesta final). */
+  var STREAM_TOKENS_AS_BUBBLE = false;
+
   function linkifyEscapedText(esc) {
     var withUrls = linkifyUrlsEscapedText(esc);
     // Solo fuera de <a>…</a> y de etiquetas.
@@ -6863,12 +6866,21 @@
                   }
                   streamMaybeMarker = false; // divergió: es texto normal, mostramos todo lo acumulado
                 }
-                if (streamReply.length >= streamRevealMinChars) hideTyping();
-                if (!streamBubble) {
-                  streamBubble = addMessage('bot', botReplyForDisplay(streamReply), { streaming: true });
+                // El texto en vivo puede ser un borrador que el agente descarta al consultar datos:
+                // no se pinta como mensaje. Se mantiene la tarjeta de estado ("Analizando…") y la
+                // burbuja aparece una sola vez, con la respuesta final, en el evento `done`.
+                if (STREAM_TOKENS_AS_BUBBLE) {
+                  if (streamReply.length >= streamRevealMinChars) hideTyping();
+                  if (!streamBubble) {
+                    streamBubble = addMessage('bot', botReplyForDisplay(streamReply), { streaming: true });
+                  } else {
+                    if (streamReply.trim()) streamBubble.classList.remove('afhub-msg--superseded');
+                    updateStreamBubble(streamBubble, streamReply);
+                  }
+                } else if (!document.getElementById(typingId)) {
+                  showTyping('Analizando tu consulta…', 'model');
                 } else {
-                  if (streamReply.trim()) streamBubble.classList.remove('afhub-msg--superseded');
-                  updateStreamBubble(streamBubble, streamReply);
+                  updateTypingStatus('Analizando tu consulta…', 'model');
                 }
                 if (voiceActive || ttsMode) ttsStreamFeeder.feed(botReplyForDisplay(streamReply));
               } else if (evt.type === 'token_reset') {
