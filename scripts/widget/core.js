@@ -10089,6 +10089,9 @@
       '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item svg { color:#3a3a3c !important; opacity:1 !important; }' +
       '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item:hover { background:rgba(0,122,255,.10) !important; color:#007aff !important; -webkit-text-fill-color:#007aff !important; }' +
       '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item:hover svg { color:#007aff !important; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-menu { border:0.5px solid rgba(15,23,42,.10) !important; border-radius:12px !important; padding:4px !important; box-shadow:0 1px 2px rgba(15,23,42,.06), 0 12px 32px -8px rgba(15,23,42,.20) !important; animation:afhubMenuPop .14s cubic-bezier(.2,.8,.2,1); transform-origin:top right; -webkit-font-smoothing:antialiased; }' +
+      '#' + rootId + ':not([data-afhub-theme="dark"]) .afhub-settings-item { border-radius:8px; font-size:13px; letter-spacing:-.008em; min-height:32px; }' +
+      '@keyframes afhubMenuPop { from { opacity:0; transform:scale(.97) translateY(-2px); } to { opacity:1; transform:none; } }' +
       '#' + rootId + ' .afhub-settings-clear { color:#dc2626; }' +
       '#' + rootId + ' .afhub-settings-clear:hover { background:rgba(220,38,38,.08); }' +
       '#' + rootId + ' .afhub-history-search { flex:none; padding:8px 12px 0; background:transparent; z-index:3; }' +
