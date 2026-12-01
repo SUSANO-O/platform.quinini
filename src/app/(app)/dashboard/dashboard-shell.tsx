@@ -29,7 +29,7 @@ import { dashboardMuiTheme, dashboardMuiThemeDark } from '@/theme/dashboard-mui-
 import { DashboardThemeProvider, useDashboardTheme } from '@/hooks/use-dashboard-theme';
 
 import { CHECKOUT_UPGRADE_PLAN_IDS, PLAN_DISPLAY, effectiveProductPlan, isApiOnlyDashboardPath, isApiOnlyPlan } from '@/lib/plan-catalog';
-import { buildTrialExpiredWhatsAppUrl, buildContactWhatsAppUrl, SALES_WHATSAPP_DISPLAY } from '@/lib/sales-whatsapp';
+import { buildTrialExpiredWhatsAppUrl, buildWhatsAppMessageUrl, SALES_WHATSAPP_DISPLAY } from '@/lib/sales-whatsapp';
 
 const SIDEBAR_COLLAPSED_KEY = 'dashboard-sidebar-collapsed';
 
@@ -244,7 +244,7 @@ function PricingGate({
 
         <Button
           component="a"
-          href={buildContactWhatsAppUrl('mi suscripción de BotIvA no está activa y quiero hablar con un asesor')}
+          href={buildWhatsAppMessageUrl('Hola, mi suscripción de BotIvA no está activa y quiero hablar con un asesor.')}
           target="_blank"
           rel="noopener noreferrer"
           variant="contained"

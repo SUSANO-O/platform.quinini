@@ -21,6 +21,11 @@ export function buildPricingInquiryWhatsAppUrl(): string {
 }
 
 /** CTA genérico «Contáctanos» con contexto opcional. */
+/** Mensaje de WhatsApp tal cual (sin el «Hola, me gustaría contactar…» genérico). */
+export function buildWhatsAppMessageUrl(text: string): string {
+  return waMeUrl(text);
+}
+
 export function buildContactWhatsAppUrl(context?: string): string {
   const intro = 'Hola, me gustaría contactar con BotIvA';
   return waMeUrl(context ? `${intro} sobre ${context}.` : `${intro}.`);

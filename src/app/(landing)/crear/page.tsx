@@ -18,7 +18,7 @@ import {
   type QuizStep,
 } from '@/lib/onboarding/quiz-config';
 import { buildAgentFromQuiz, toCreateAgentPayload } from '@/lib/onboarding/quiz-to-agent';
-import { buildContactWhatsAppUrl } from '@/lib/sales-whatsapp';
+import { buildWhatsAppMessageUrl } from '@/lib/sales-whatsapp';
 import { TurnstileWidget } from '@/components/ui/turnstile-widget';
 import type { TurnstileInstance } from '@marsidev/react-turnstile';
 
@@ -686,7 +686,7 @@ function RevealView({ answers, claimedEmail }: { answers: QuizAnswers; claimedEm
 
   // El botón de WhatsApp SIEMPRE va a ventas de BotIvA (no al número del visitante,
   // que se guarda como lead). Así el lead llega a quien lo puede cerrar.
-  const waLink = buildContactWhatsAppUrl(`Hola, armé mi agente "${gen.name}" en BotIvA y quiero activarlo`);
+  const waLink = buildWhatsAppMessageUrl(`Hola, armé mi agente "${gen.name}" en BotIvA y quiero activarlo. ¿Me ayudan?`);
 
   const activate = useCallback(async () => {
     setCreating(true);
