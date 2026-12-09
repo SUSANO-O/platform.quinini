@@ -106,7 +106,32 @@ export async function GET(req: NextRequest) {
 
   // 3) Aggregation: RequestLog por usuario (en el período)
   const usageAgg = await RequestLog.aggregate([
-    { $match: { userId: { $in: userIds }, month: { $in: months } } },
+    // El uso se guarda con varias claves de ciclo: 'YYYY-MM' (antiguo), 'month:YYYY-MM' (pago directo)
+    // y 'sub_end:<unix>' (pasarela: se atribuye al mes en que transcurrió, ~15 días antes del fin).
+    // Antes solo se leía 'YYYY-MM' y casi todos salían con 0 conversaciones.
+    { $match: { userId: { $in: userIds }, month: { $regex: /^(\d{4}-\d{2}|month:\d{4}-\d{2}|sub_end:\d+)$/ } } },
+    {
+      $addFields: {
+        _m: {
+          $cond: [
+            { $regexMatch: { input: '$month', regex: /^sub_end:/ } },
+            {
+              $dateToString: {
+                format: '%Y-%m',
+                timezone: 'America/Bogota',
+                date: {
+                  $toDate: {
+                    $subtract: [{ $multiply: [{ $toLong: { $substrCP: ['$month', 8, 20] } }, 1000] }, 15 * 86_400_000],
+                  },
+                },
+              },
+            },
+            { $replaceAll: { input: '$month', find: 'month:', replacement: '' } },
+          ],
+        },
+      },
+    },
+    { $match: { _m: { $in: months } } },
     {
       $group: {
         _id: '$userId',
