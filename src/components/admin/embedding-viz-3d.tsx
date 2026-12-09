@@ -113,7 +113,8 @@ function typeKeyForPoint(p: VizPoint): string {
 /** Radio base según el total de puntos (misma escala para todos los tipos). */
 function sphereBaseRadius(total: number): number {
   const t = Math.sqrt(Math.max(total, 1));
-  return Math.min(0.028, 0.007 + 2.8 / t);
+  // Puntos finos: tamaño real en el espacio 3D, así al acercarte se separan en vez de taparse.
+  return Math.min(0.012, 0.003 + 1.3 / t);
 }
 
 function solidTypeColor(typeKey: string): THREE.Color {
@@ -208,7 +209,7 @@ function InstancedTypeCloud({
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       if (g) {
-        dummy.scale.setScalar(r * 2.1);
+        dummy.scale.setScalar(r * 1.7);
         dummy.updateMatrix();
         g.setMatrixAt(i, dummy.matrix);
       }
@@ -243,7 +244,7 @@ function InstancedTypeCloud({
 }
 
 function nodeScale(deg: number): number {
-  return 1 + Math.min(deg, 14) * 0.07;
+  return 1 + Math.min(deg, 14) * 0.05;
 }
 
 /** Líneas finas entre vecinos; las del punto elegido o de la búsqueda, resaltadas. */
@@ -882,6 +883,8 @@ export default function AdminEmbeddingViz3D() {
         </button>
         {points.length > 0 ? (
           <>
+            <div style={{ display: 'flex', width: '100%', height: '100%' }}>
+            <div style={{ position: 'relative', flex: 1, minWidth: 0, height: '100%' }}>
             <Canvas
               gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}
               camera={{ position: [2.45, 1.95, 2.55], fov: 48, near: 0.08, far: 80 }}
@@ -910,6 +913,7 @@ export default function AdminEmbeddingViz3D() {
                 autoRotate={autoRotate && !hover}
               />
             </Canvas>
+            </div>
             {(selectedIdx != null || hits) && (
               <EmbeddingDetailPanel
                 points={points}
@@ -926,12 +930,13 @@ export default function AdminEmbeddingViz3D() {
                 onClose={() => { pick(null); setHits(null); }}
               />
             )}
+            </div>
             {hover && (
               <div
                 style={{
                   position: 'absolute',
                   top: 12,
-                  right: 12,
+                  left: 12,
                   maxWidth: 'min(340px, 92%)',
                   padding: '12px 14px',
                   borderRadius: '10px',

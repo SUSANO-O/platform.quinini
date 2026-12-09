@@ -41,7 +41,7 @@ export function EmbeddingDetailPanel({
   const p = selectedIdx != null ? points[selectedIdx] : undefined;
   const isDoc = !!p?.weight;
   return (
-    <FloatingPanel onClose={onClose}>
+    <FloatingPanel side="docked" onClose={onClose}>
       {p && (
         <PanelSection>
           <div className="ui-floating-panel__title">{isDoc ? 'Documento' : '¿De dónde sale este fragmento?'}</div>

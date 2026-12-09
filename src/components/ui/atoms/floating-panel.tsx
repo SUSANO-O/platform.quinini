@@ -11,7 +11,8 @@ export function FloatingPanel({
 }: {
   title?: ReactNode;
   onClose?: () => void;
-  side?: 'left' | 'right';
+  /** 'docked': columna fija al lado del lienzo (no lo tapa). */
+  side?: 'left' | 'right' | 'docked';
   tone?: 'warm' | 'cool';
   children: ReactNode;
 }) {

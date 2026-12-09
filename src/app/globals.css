@@ -12655,6 +12655,11 @@ body.dashboard-sheet-open [id^="biv-widget-root-"] {
 }
 .ui-floating-panel--left { left: 12px; }
 .ui-floating-panel--right { right: 12px; }
+.ui-floating-panel--docked {
+  position: relative; top: auto; bottom: auto; flex: 0 0 min(360px, 42%); width: auto; height: 100%;
+  border-radius: 0; box-shadow: none; border-left: 1px solid rgba(255,179,71,.25) !important;
+  border-top: 0 !important; border-bottom: 0 !important; border-right: 0 !important;
+}
 .ui-floating-panel--warm { border: 1px solid rgba(255,179,71,.35); }
 .ui-floating-panel--cool { border: 1px solid rgba(99,102,241,.35); }
 .ui-floating-panel__close {
