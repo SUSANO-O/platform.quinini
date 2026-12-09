@@ -28,32 +28,47 @@ export async function findClientAgentBySentId(sentAgentId: string) {
   return null;
 }
 
-/**
- * Clave del ciclo de regalo plataforma.
- * - Suscripción paga: reinicia al renovar (currentPeriodEnd).
- * - Trial: reinicia al terminar trial (trialEndsAt).
- * - Sin suscripción: no reinicia automáticamente (lifetime).
- */
-export async function getPlatformGiftCycleKey(userId: string): Promise<string> {
-  const sub = await Subscription.findOne({ userId })
-    .select({ status: 1, currentPeriodEnd: 1, trialEndsAt: 1, lsSubscriptionId: 1, paddleSubscriptionId: 1 })
-    .lean() as {
-      status?: string;
-      currentPeriodEnd?: number;
-      trialEndsAt?: Date | null;
-      lsSubscriptionId?: string | null;
-      paddleSubscriptionId?: string | null;
-    } | null;
+type CycleSub = {
+  status?: string;
+  currentPeriodEnd?: number;
+  trialEndsAt?: Date | null;
+  lsSubscriptionId?: string | null;
+  paddleSubscriptionId?: string | null;
+};
 
+/** Mes calendario en hora de Colombia (YYYY-MM): el corte cae el día 1 a las 00:00 de Bogotá. */
+export function bogotaMonthKey(now: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit' }).formatToParts(now);
+  const y = parts.find((p) => p.type === 'year')?.value ?? String(now.getUTCFullYear());
+  const m = parts.find((p) => p.type === 'month')?.value ?? String(now.getUTCMonth() + 1).padStart(2, '0');
+  return `${y}-${m}`;
+}
+
+/**
+ * Clave del ciclo de cuota (pura, testeable).
+ * - Pasarela (Lemon/Paddle): reinicia al renovar (currentPeriodEnd).
+ * - Activa SIN pasarela (cliente que paga directo, p. ej. Tribu GPS): reinicia el día 1 de cada mes.
+ *   Antes caía en 'lifetime' y la cuota nunca se reiniciaba.
+ * - Trial: reinicia al terminar el trial (trialEndsAt).
+ * - Sin suscripción: no reinicia (lifetime).
+ */
+export function cycleKeyForSubscription(sub: CycleSub | null, now: Date = new Date()): string {
   const hasPaidSub = Boolean(sub?.lsSubscriptionId || sub?.paddleSubscriptionId);
   const periodEnd = Number(sub?.currentPeriodEnd || 0);
   if (hasPaidSub && periodEnd > 0) return `sub_end:${periodEnd}`;
-
+  if (!hasPaidSub && (sub?.status === 'active' || sub?.status === 'past_due')) return `month:${bogotaMonthKey(now)}`;
   if (sub?.status === 'trialing' && sub?.trialEndsAt) {
-    return `trial_end:${sub.trialEndsAt.toISOString().slice(0, 10)}`;
+    return `trial_end:${new Date(sub.trialEndsAt).toISOString().slice(0, 10)}`;
   }
-
   return 'lifetime';
+}
+
+/** Clave del ciclo de cuota del usuario (ver `cycleKeyForSubscription`). */
+export async function getPlatformGiftCycleKey(userId: string): Promise<string> {
+  const sub = (await Subscription.findOne({ userId })
+    .select({ status: 1, currentPeriodEnd: 1, trialEndsAt: 1, lsSubscriptionId: 1, paddleSubscriptionId: 1 })
+    .lean()) as CycleSub | null;
+  return cycleKeyForSubscription(sub);
 }
 
 /**
