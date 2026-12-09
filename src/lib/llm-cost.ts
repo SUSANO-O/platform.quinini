@@ -38,6 +38,15 @@ export const GEMINI_API_USD_PER_1M: Record<string, TokenRatesUsdPer1M> = {
   'gemini-2.5-pro':        { input: 1.25, output: 10.00 },
   'gemini-3-pro':          { input: 1.25, output: 10.00 },
   'gemini-3.1-pro':        { input: 1.25, output: 10.00 },
+  // Tarifas Gemini API (aistudio.google.com/docs/pricing), revisadas 2026-12-09.
+  'gemini-3.5-flash-lite': { input: 0.30, output: 2.50 },
+  'gemini-3.6-flash':      { input: 0.75, output: 3.75 }, // sube a 1.50 / 7.50 el 2027-01-01
+  'gemini-3.7-flash':      { input: 0.75, output: 3.75 },
+  'gemini-3.8-flash':      { input: 0.75, output: 3.75 }, // sube a 1.50 / 7.50 el 2027-01-01
+  'gemini-4-hydrogen':     { input: 1.50, output: 7.50 },
+  'gemini-4-neon':         { input: 3.00, output: 15.00 },
+  'gemini-4-carbon':       { input: 4.00, output: 20.00 },
+  'gemini-4-argon':        { input: 4.00, output: 20.00 }, // retirado 2026-12-15 → Carbon
   ...DEEPSEEK_API_USD_PER_1M,
 };
 
