@@ -92,10 +92,17 @@ export async function GET(req: NextRequest) {
     .lean() as Array<{ userId: string; plan: string; status: string }>;
 
   if (subs.length === 0) {
-    return NextResponse.json({ ok: true, period: { from: fromMonth, to: toMonth, months }, rows: [] });
+    return NextResponse.json({
+      ok: true,
+      period: { from: fromMonth, to: toMonth, months, monthsCovered: months.length },
+      summary: { totalUsers: 0, losing: 0, thin: 0, ok: 0, totalRevenue: 0, totalCost: 0, totalMargin: 0 },
+      rows: [],
+    });
   }
 
-  const userIds = subs.map((s) => s.userId);
+  // Una suscripción con userId corrupto (p. ej. 25 caracteres) rompía User.find con CastError → 500 vacío
+  // y la página entera mostraba "Unexpected end of JSON input". Se ignoran los ids no válidos.
+  const userIds = subs.map((s) => String(s.userId ?? '')).filter((id) => /^[a-f0-9]{24}$/i.test(id));
 
   // 3) Aggregation: RequestLog por usuario (en el período)
   const usageAgg = await RequestLog.aggregate([
