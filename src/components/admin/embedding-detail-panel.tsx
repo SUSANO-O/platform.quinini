@@ -1,8 +1,9 @@
 'use client';
 
 import { Chip, FloatingPanel, PanelSection } from '@/components/ui/atoms';
+import { ownerLabel } from '@/lib/embedding-graph';
 
-type Point = { entryId: string; agentId: string; type: string; label: string; sourceFile?: string; weight?: number };
+type Point = { entryId: string; agentId: string; type: string; label: string; sourceFile?: string; weight?: number; owner?: string };
 type Detail = {
   text: string;
   textLength: number;
@@ -51,6 +52,15 @@ export function EmbeddingDetailPanel({
           <dl className="ui-meta">
             <dt>Tipo</dt><dd>{typeLabels[p.type] ?? p.type}</dd>
             <dt>Agente</dt><dd>{p.agentId}</dd>
+            {p.owner && (
+              <>
+                <dt>Cliente</dt>
+                <dd>
+                  {ownerLabel(p.owner)}
+                  {p.owner !== 'shared' ? ` · ${points.filter((x) => x.owner === p.owner).length} memorias` : ''}
+                </dd>
+              </>
+            )}
             {(detail?.metadata?.sourceFile || p.sourceFile) && (<><dt>Origen</dt><dd>{detail?.metadata?.sourceFile || p.sourceFile}</dd></>)}
             {detail?.metadata?.chunkIndex != null && (
               <><dt>Parte</dt><dd>{detail.metadata.chunkIndex + 1}{detail.metadata.totalChunks ? ` de ${detail.metadata.totalChunks}` : ''}</dd></>

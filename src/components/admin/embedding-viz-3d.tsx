@@ -2,7 +2,7 @@
 
 import { Canvas, type ThreeEvent } from '@react-three/fiber';
 import { OrbitControls, Grid, Stars, GizmoHelper, GizmoViewport, Html } from '@react-three/drei';
-import { aggregateByDocument, neighborsWithin, shortLabel } from '@/lib/embedding-graph';
+import { aggregateByDocument, memoriesByOwner, neighborsWithin, ownerEdges, shortLabel } from '@/lib/embedding-graph';
 import * as THREE from 'three';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { Maximize2, Minimize2, RefreshCw } from '@/components/ui/icons';
@@ -27,6 +27,8 @@ export type VizPoint = {
   sourceFile?: string;
   /** Fragmentos que representa (vista por documento). */
   weight?: number;
+  /** Cliente final dueño de la memoria (`v-…`, `id-…`, `shared`…). */
+  owner?: string;
 };
 
 type VizPayload = {
@@ -252,11 +254,15 @@ function EdgeLines({
   edges,
   visible,
   highlight,
+  color = '#8b7cf6',
+  opacity = 0.3,
 }: {
   laidOut: LaidOut[];
   edges: [number, number, number][];
   visible: (idx: number) => boolean;
   highlight: ReadonlySet<number>;
+  color?: string;
+  opacity?: number;
 }) {
   const { base, hot } = useMemo(() => {
     const b: number[] = [];
@@ -281,7 +287,7 @@ function EdgeLines({
   return (
     <>
       <lineSegments geometry={base} raycast={() => null}>
-        <lineBasicMaterial color="#8b7cf6" transparent opacity={highlight.size ? 0.1 : 0.3} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        <lineBasicMaterial color={color} transparent opacity={highlight.size ? opacity / 3 : opacity} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </lineSegments>
       <lineSegments geometry={hot} raycast={() => null}>
         <lineBasicMaterial color="#ffb347" transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
@@ -337,6 +343,8 @@ type SceneProps = {
   onHover: (p: VizPoint | null) => void;
   edges: [number, number, number][];
   showEdges: boolean;
+  /** Relación "mismo cliente" entre memorias. */
+  ownerLinks: [number, number, number][];
   glow: boolean;
   selectedIdx: number | null;
   hoverIdx: number | null;
@@ -354,6 +362,7 @@ function MultiTypeScatter({
   onHover,
   edges,
   showEdges,
+  ownerLinks,
   glow,
   selectedIdx,
   hoverIdx,
@@ -437,6 +446,9 @@ function MultiTypeScatter({
         />
       ))}
       {showEdges && edges.length > 0 && <EdgeLines laidOut={laidOut} edges={edges} visible={visible} highlight={highlight} />}
+      {ownerLinks.length > 0 && (
+        <EdgeLines laidOut={laidOut} edges={ownerLinks} visible={visible} highlight={highlight} color="#f472b6" opacity={0.75} />
+      )}
       <HighlightCloud items={neighborItems} radius={baseR * 2.2} color="#ffb347" />
       {labelItems.map((L, i) => (
         <Html key={L.idx} position={[L.x, L.y, L.z]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
@@ -586,6 +598,10 @@ export default function AdminEmbeddingViz3D() {
   useEffect(() => { setLocalRoot(null); setSelectedIdx(null); setHoverIdx(null); }, [viewMode]);
   const [edgesMaxN, setEdgesMaxN] = useState<number | null>(null);
   const [showEdges, setShowEdges] = useState(true);
+  // Relación por cliente: une las memorias (hechos/preferencias) de un mismo cliente final.
+  const [showOwners, setShowOwners] = useState(true);
+  const ownerLinks = useMemo(() => (viewMode === 'documentos' ? [] : ownerEdges(points)), [points, viewMode]);
+  const ownerCounts = useMemo(() => memoriesByOwner(rawPoints), [rawPoints]);
   const [glow, setGlow] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -803,6 +819,9 @@ export default function AdminEmbeddingViz3D() {
         />
         {localRoot != null && <Chip active onClick={() => setLocalRoot(null)}>Vecindario aislado · Ver todo</Chip>}
         <Chip active={showEdges} onClick={() => setShowEdges(!showEdges)}>Conexiones</Chip>
+        <Chip active={showOwners} onClick={() => setShowOwners(!showOwners)} title="Une las memorias de un mismo cliente (línea rosa)">
+          Por cliente{ownerCounts.size ? ` (${[...ownerCounts.keys()].filter((o) => o !== 'shared').length})` : ''}
+        </Chip>
         <Chip active={glow} onClick={() => setGlow(!glow)}>Brillo</Chip>
         <Chip active={autoRotate} onClick={() => setAutoRotate(!autoRotate)}>Girar</Chip>
       </Toolbar>
@@ -901,6 +920,7 @@ export default function AdminEmbeddingViz3D() {
                 }}
                 edges={edges}
                 showEdges={showEdges}
+                ownerLinks={showOwners ? ownerLinks : []}
                 glow={glow}
                 selectedIdx={selectedIdx}
                 hitIdx={hitIdx}

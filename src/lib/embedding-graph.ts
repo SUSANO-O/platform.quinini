@@ -97,3 +97,46 @@ export function shortLabel(p: GraphPoint, max = 42): string {
   const t = (base || '').replace(/\s+/g, ' ').trim();
   return t.length > max ? t.slice(0, max - 1) + '…' : t;
 }
+
+/** Punto con dueño de memoria (cliente final), si lo tiene. */
+type OwnedPoint = { type: string; owner?: string };
+
+const MEMORY_TYPES = new Set(['knowledge', 'preference']);
+
+/** Texto legible del dueño de una memoria. */
+export function ownerLabel(owner: string | undefined): string {
+  if (!owner) return '';
+  if (owner === 'shared') return 'Compartida del agente';
+  const tail = owner.slice(-6);
+  if (owner.startsWith('id-')) return `Cliente verificado ·${tail}`;
+  if (owner.startsWith('u-')) return `Usuario BotIvA ·${tail}`;
+  if (owner.startsWith('v-')) return `Visitante ·${tail}`;
+  if (owner.startsWith('s-')) return `Sesión ·${tail}`;
+  return owner;
+}
+
+/**
+ * Relación "mismo cliente": une las memorias (hechos y preferencias) de cada cliente final en
+ * estrella desde la primera. Las compartidas del agente no se unen (no son de nadie).
+ */
+export function ownerEdges(points: readonly OwnedPoint[]): [number, number, number][] {
+  const firstByOwner = new Map<string, number>();
+  const out: [number, number, number][] = [];
+  points.forEach((p, i) => {
+    if (!p.owner || p.owner === 'shared' || !MEMORY_TYPES.has(p.type)) return;
+    const first = firstByOwner.get(p.owner);
+    if (first == null) firstByOwner.set(p.owner, i);
+    else out.push([first, i, 1]);
+  });
+  return out;
+}
+
+/** Cuántas memorias tiene cada cliente. */
+export function memoriesByOwner(points: readonly OwnedPoint[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const p of points) {
+    if (!p.owner || !MEMORY_TYPES.has(p.type)) continue;
+    m.set(p.owner, (m.get(p.owner) ?? 0) + 1);
+  }
+  return m;
+}
