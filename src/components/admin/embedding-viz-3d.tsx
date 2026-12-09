@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } fr
 import { Maximize2, Minimize2, RefreshCw } from '@/components/ui/icons';
 import { Button, Chip, ChipGroup, Field, Input, Select, Toolbar } from '@/components/ui/atoms';
 import { EmbeddingDetailPanel } from './embedding-detail-panel';
+import { EmbeddingKpisStrip } from './embedding-kpis-strip';
 import {
   formatExplainedVariance,
   isTypeVisible,
@@ -29,6 +30,9 @@ export type VizPoint = {
   weight?: number;
   /** Cliente final dueño de la memoria (`v-…`, `id-…`, `shared`…). */
   owner?: string;
+  /** Fecha y título (memorias) — para los KPIs. */
+  ts?: string;
+  title?: string;
 };
 
 type VizPayload = {
@@ -573,6 +577,7 @@ export default function AdminEmbeddingViz3D() {
   const [agentId, setAgentId] = useState('');
   const [userId, setUserId] = useState('');
   const [users, setUsers] = useState<{ userId: string; email: string; name: string; agents: { name: string; hubId: string }[] }[]>([]);
+  const agentNames = useMemo(() => new Map(users.flatMap((u) => u.agents.map((a) => [a.hubId, a.name] as const))), [users]);
   useEffect(() => {
     fetch('/api/admin/embedding-viz?users=1')
       .then((r) => r.json())
@@ -996,6 +1001,12 @@ export default function AdminEmbeddingViz3D() {
         )}
       </div>
 
+      <EmbeddingKpisStrip
+        points={rawPoints}
+        typeLabels={TYPE_LABELS}
+        typeColor={(t) => `#${solidTypeColor(Object.prototype.hasOwnProperty.call(TYPE_PALETTE, t) ? t : 'otro').getHexString(THREE.SRGBColorSpace)}`}
+        agentName={(id) => agentNames.get(id) ?? id}
+      />
     </div>
   );
 }
