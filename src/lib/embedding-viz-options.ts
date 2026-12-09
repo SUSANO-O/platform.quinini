@@ -50,3 +50,6 @@ export function isTypeVisible(selected: ReadonlySet<string>, type: string): bool
 export function visibleCount(counts: Record<string, number>, selected: ReadonlySet<string>): number {
   return Object.entries(counts).reduce((s, [t, n]) => (isTypeVisible(selected, t) ? s + n : s), 0);
 }
+
+/** La vista 3D siempre pide todos los puntos (tope del backend, VIZ_LIST_MAX). */
+export const EMBEDDING_VIZ_MAX = 10_000;

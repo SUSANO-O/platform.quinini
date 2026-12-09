@@ -9,8 +9,7 @@ import { Maximize2, Minimize2, RefreshCw } from '@/components/ui/icons';
 import { Button, Chip, ChipGroup, Field, Input, Select, Toolbar } from '@/components/ui/atoms';
 import { EmbeddingDetailPanel } from './embedding-detail-panel';
 import {
-  EMBEDDING_VIZ_DEFAULT_LIMIT,
-  EMBEDDING_VIZ_LIMITS,
+  EMBEDDING_VIZ_MAX,
   formatExplainedVariance,
   isTypeVisible,
   sphereSegmentsFor,
@@ -558,7 +557,8 @@ export default function AdminEmbeddingViz3D() {
   const [message, setMessage] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [limit, setLimit] = useState<number>(EMBEDDING_VIZ_DEFAULT_LIMIT);
+  // Siempre todos los puntos: con un subconjunto el PCA calcula otros ejes y la nube cambia de forma.
+  const limit = EMBEDDING_VIZ_MAX;
   const [explained, setExplained] = useState<string | null>(null);
   const [agentId, setAgentId] = useState('');
   const [userId, setUserId] = useState('');
@@ -743,15 +743,6 @@ export default function AdminEmbeddingViz3D() {
   return (
     <div>
       <Toolbar>
-        <Field label="Límite de puntos">
-          {(id) => (
-            <Select id={id} value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ minWidth: 110 }}>
-              {EMBEDDING_VIZ_LIMITS.map((n) => (
-                <option key={n} value={n}>{n.toLocaleString('es')}</option>
-              ))}
-            </Select>
-          )}
-        </Field>
         <Field label="Usuario" grow>
           {(id) => (
             <Select id={id} value={userId} onChange={(e) => { setUserId(e.target.value); setAgentId(''); }}>
@@ -978,7 +969,7 @@ export default function AdminEmbeddingViz3D() {
               fontSize: '14px',
             }}
           >
-            {loading ? `Calculando hasta ${limit.toLocaleString('es')} puntos…` : 'Sin puntos para mostrar.'}
+            {loading ? 'Calculando todos los puntos…' : 'Sin puntos para mostrar.'}
           </div>
         )}
       </div>
