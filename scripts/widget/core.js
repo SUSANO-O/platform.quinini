@@ -7719,6 +7719,8 @@
       function(text, done) {
         if (voiceActive || ttsMode) setVoiceState('speaking');
         ttsSpokenText = text;
+        // Referencia de eco: toda la respuesta leída (el eco llega con retraso y puede ser de un tramo anterior).
+        ttsReplyEchoText = (ttsReplyEchoText + ' ' + text).slice(-1500);
         ttsSpeak(text, done);
       },
       function() {
@@ -8016,11 +8018,12 @@
     var ttsSpokenText = ''; // lo que se está leyendo ahora (para no confundir el eco con el usuario)
     var ttsLastSpokenText = '';
     var ttsSpeechEndedAt = 0;
+    var ttsReplyEchoText = ''; // todo lo leído de la respuesta actual
 
     /** Texto contra el que comparar el eco: lo que suena ahora o lo que terminó hace < 3 s. */
     function echoReferenceText() {
-      if (ttsReplyQueue && ttsReplyQueue.busy()) return ttsSpokenText;
-      return Date.now() - ttsSpeechEndedAt < 3000 ? ttsLastSpokenText : '';
+      if (ttsReplyQueue && ttsReplyQueue.busy()) return ttsReplyEchoText || ttsSpokenText;
+      return Date.now() - ttsSpeechEndedAt < 6000 ? (ttsReplyEchoText || ttsLastSpokenText) : '';
     }
 
     function realtimeSttCapable() {
@@ -8094,6 +8097,7 @@
     function sendVoiceTurn(text) {
       text = String(text || '').trim();
       if (!text) return;
+      ttsReplyEchoText = ''; // nueva pregunta: la siguiente respuesta arma su propia referencia
       setVoiceState('thinking');
       if (isLoading) { queueOrSend(text); return; }
       input.value = text;
@@ -8369,6 +8373,8 @@
             var seg = String(m.text || '').trim();
             var refC = echoReferenceText();
             if (seg && refC && isLikelyEcho(seg, refC)) seg = '';
+            // Mientras el agente habla (sin interrupción en curso) lo que entra es su propia voz: se descarta.
+            if (seg && ttsReplyQueue && ttsReplyQueue.busy() && !bargeTimer) seg = '';
             if (seg) turnText = turnText ? turnText + ' ' + seg : seg;
             lastPartial = '';
             if (awaitingCommit && !vad.speaking()) finishTurn('');
