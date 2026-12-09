@@ -162,7 +162,23 @@ export async function GET(req: NextRequest) {
   const lookupAgent = {
     $lookup: {
       from: 'clientagents',
-      let: { aid: { $convert: { input: { $arrayElemAt: ['$_widget.agentId', 0] }, to: 'objectId', onError: null, onNull: null } } },
+      // Tareas programadas registran `cron:<agentId>` (sin widget): el agente sale del propio id.
+      let: {
+        aid: {
+          $convert: {
+            input: {
+              $cond: [
+                { $regexMatch: { input: { $ifNull: ['$widgetId', ''] }, regex: /^cron:/ } },
+                { $substrCP: ['$widgetId', 5, 24] },
+                { $arrayElemAt: ['$_widget.agentId', 0] },
+              ],
+            },
+            to: 'objectId',
+            onError: null,
+            onNull: null,
+          },
+        },
+      },
       pipeline: [
         { $match: { $expr: { $eq: ['$_id', '$$aid'] } } },
         { $project: { model: 1 } },
@@ -186,7 +202,20 @@ export async function GET(req: NextRequest) {
         _modelId: {
           $ifNull: [
             { $arrayElemAt: ['$_agent.model', 0] },
-            'unknown',
+            // Antes todo esto caía en "unknown": llamadas de la API REST (sin agente) y widgets/agentes borrados.
+            {
+              $cond: [
+                { $regexMatch: { input: { $ifNull: ['$widgetId', ''] }, regex: /^api:/ } },
+                'API REST (sin agente)',
+                {
+                  $cond: [
+                    { $regexMatch: { input: { $ifNull: ['$widgetId', ''] }, regex: /^cron:/ } },
+                    'Tarea programada (agente borrado)',
+                    'Widget o agente borrado',
+                  ],
+                },
+              ],
+            },
           ],
         },
         _widgetDoc: { $arrayElemAt: ['$_widget', 0] },
