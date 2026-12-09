@@ -9,7 +9,6 @@ import { Maximize2, Minimize2, RefreshCw } from '@/components/ui/icons';
 import { Button, Chip, ChipGroup, Field, Input, Select, Toolbar } from '@/components/ui/atoms';
 import { EmbeddingDetailPanel } from './embedding-detail-panel';
 import {
-  EMBEDDING_VIZ_MAX,
   formatExplainedVariance,
   isTypeVisible,
   sphereSegmentsFor,
@@ -558,8 +557,6 @@ export default function AdminEmbeddingViz3D() {
   const [message, setMessage] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  // Siempre todos los puntos: con un subconjunto el PCA calcula otros ejes y la nube cambia de forma.
-  const limit = EMBEDDING_VIZ_MAX;
   const [explained, setExplained] = useState<string | null>(null);
   const [agentId, setAgentId] = useState('');
   const [userId, setUserId] = useState('');
@@ -695,7 +692,7 @@ export default function AdminEmbeddingViz3D() {
     setDetail(null);
     setHits(null);
     const q = new URLSearchParams();
-    q.set('limit', String(limit));
+    // Sin `limit`: el backend devuelve todos los puntos (con un subconjunto el PCA cambiaba la forma).
     if (agentId.trim()) q.set('agentId', agentId.trim());
     else if (userId) q.set('userId', userId);
     for (const [k, v] of Object.entries(typeParams(type))) if (v) q.set(k, v);
@@ -724,7 +721,7 @@ export default function AdminEmbeddingViz3D() {
         setPoints([]);
       })
       .finally(() => setLoading(false));
-  }, [limit, agentId, userId, type]);
+  }, [agentId, userId, type]);
 
   useEffect(() => {
     load();
