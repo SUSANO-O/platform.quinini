@@ -532,6 +532,14 @@ function EmbeddingScene(props: SceneProps) {
 }
 
 const TYPE_OPTIONS = ['', 'document', 'chunk', 'conversation', 'knowledge', 'preference'] as const;
+/** Vista por defecto: conocimiento + memoria, sin chats (las conversaciones son ~80 % y tapaban todo). */
+const KB_VIEW = '__kb';
+const KB_TYPES = 'document,chunk,knowledge,preference';
+/** `type` del selector → parámetros: un tipo, varios (KB_VIEW) o todos (''). */
+function typeParams(type: string): { type?: string; types?: string } {
+  if (type === KB_VIEW) return { types: KB_TYPES };
+  return type ? { type } : {};
+}
 
 function typeCounts(points: VizPoint[]): Record<string, number> {
   const m: Record<string, number> = {};
@@ -562,7 +570,7 @@ export default function AdminEmbeddingViz3D() {
       .catch(() => {});
   }, []);
   const userAgents = users.find((u) => u.userId === userId)?.agents ?? [];
-  const [type, setType] = useState<string>('');
+  const [type, setType] = useState<string>(KB_VIEW);
   const [pointSize, setPointSize] = useState(0.9);
   const [hover, setHover] = useState<VizPoint | null>(null);
   /** Tipos elegidos en la leyenda; vacío = todos. */
@@ -664,7 +672,7 @@ export default function AdminEmbeddingViz3D() {
     fetch('/api/admin/embedding-viz', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ q, agentId: agentId.trim() || undefined, userId: userId || undefined, type: type || undefined }),
+      body: JSON.stringify({ q, agentId: agentId.trim() || undefined, userId: userId || undefined, ...typeParams(type) }),
     })
       .then(async (r) => {
         const j = (await r.json()) as { hits?: QueryHit[]; error?: string };
@@ -689,7 +697,7 @@ export default function AdminEmbeddingViz3D() {
     q.set('limit', String(limit));
     if (agentId.trim()) q.set('agentId', agentId.trim());
     else if (userId) q.set('userId', userId);
-    if (type) q.set('type', type);
+    for (const [k, v] of Object.entries(typeParams(type))) if (v) q.set(k, v);
     fetch(`/api/admin/embedding-viz?${q.toString()}`)
       .then(async (r) => {
         const j = (await r.json()) as VizPayload;
@@ -769,7 +777,8 @@ export default function AdminEmbeddingViz3D() {
         <Field label="Tipo">
           {(id) => (
             <Select id={id} value={type} onChange={(e) => setType(e.target.value)} style={{ minWidth: 130 }}>
-              <option value="">Todos</option>
+              <option value={KB_VIEW}>Conocimiento y memoria</option>
+              <option value="">Todo (incluye chats)</option>
               {TYPE_OPTIONS.filter(Boolean).map((t) => (
                 <option key={t} value={t}>{TYPE_LABELS[t] ?? t}</option>
               ))}

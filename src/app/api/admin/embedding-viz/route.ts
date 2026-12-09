@@ -53,6 +53,8 @@ export async function GET(req: NextRequest) {
   }
   const type = sp.get('type');
   if (type) url.searchParams.set('type', type);
+  const types = sp.get('types');
+  if (types) url.searchParams.set('types', types);
 
   if (sp.get('edges') === '0') url.searchParams.set('edges', '0');
   return forward(url.toString(), hubHeaders(sp));
@@ -74,6 +76,7 @@ export async function POST(req: NextRequest) {
     agentId,
     agentIds,
     type: typeof body?.type === 'string' ? body.type : undefined,
+    types: typeof (body as { types?: unknown } | null)?.types === 'string' ? (body as { types: string }).types.split(',') : undefined,
   };
   // hubHeaders ya trae 'Content-Type'; otra en minúscula la duplicaba y Express no leía el cuerpo.
   const headers = hubHeaders(req.nextUrl.searchParams);
