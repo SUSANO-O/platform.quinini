@@ -62,7 +62,8 @@ export async function POST(req: NextRequest) {
     agentId: typeof body?.agentId === 'string' ? body.agentId : undefined,
     type: typeof body?.type === 'string' ? body.type : undefined,
   };
-  const headers = { ...hubHeaders(req.nextUrl.searchParams), 'content-type': 'application/json' };
+  // hubHeaders ya trae 'Content-Type'; otra en minúscula la duplicaba y Express no leía el cuerpo.
+  const headers = hubHeaders(req.nextUrl.searchParams);
   return forward(`${base}/api/admin/embedding-viz/query`, headers, JSON.stringify(payload));
 }
 

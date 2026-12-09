@@ -163,7 +163,7 @@ function InstancedTypeCloud({
       new THREE.MeshBasicMaterial({
         color: solidTypeColor(typeKey),
         transparent: true,
-        opacity: 0.13,
+        opacity: 0.07,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         toneMapped: false,
@@ -192,7 +192,7 @@ function InstancedTypeCloud({
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       if (g) {
-        dummy.scale.setScalar(r * 2.8);
+        dummy.scale.setScalar(r * 2.1);
         dummy.updateMatrix();
         g.setMatrixAt(i, dummy.matrix);
       }
@@ -265,7 +265,7 @@ function EdgeLines({
   return (
     <>
       <lineSegments geometry={base} raycast={() => null}>
-        <lineBasicMaterial color="#8b7cf6" transparent opacity={highlight.size ? 0.06 : 0.14} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+        <lineBasicMaterial color="#8b7cf6" transparent opacity={highlight.size ? 0.1 : 0.3} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
       </lineSegments>
       <lineSegments geometry={hot} raycast={() => null}>
         <lineBasicMaterial color="#ffb347" transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
