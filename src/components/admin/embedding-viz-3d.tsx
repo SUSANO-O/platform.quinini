@@ -34,6 +34,18 @@ type VizPayload = {
   message?: string;
   error?: string;
   explainedVariance?: number[];
+  /** Conexiones [i, j, similitud] entre índices de `points` (k vecinos más parecidos). */
+  edges?: [number, number, number][];
+  edgesMaxN?: number;
+};
+
+type QueryHit = { entryId: string; agentId: string; score: number; type?: string; sourceFile?: string; label: string };
+type EntryDetail = {
+  entryId: string;
+  agentId: string;
+  text: string;
+  textLength: number;
+  metadata?: { type?: string; sourceFile?: string; label?: string; timestamp?: string; chunkIndex?: number; totalChunks?: number; tags?: string[] };
 };
 
 const TYPE_PALETTE: Record<string, [number, number, number]> = {
@@ -54,7 +66,7 @@ const TYPE_LABELS: Record<string, string> = {
   otro: 'otro tipo',
 };
 
-type LaidOut = { point: VizPoint; x: number; y: number; z: number };
+type LaidOut = { point: VizPoint; idx: number; x: number; y: number; z: number };
 
 /** Misma caja para todos los puntos; coordenadas ~[-1,1]³ */
 function layoutAllPoints(points: VizPoint[]): LaidOut[] {
@@ -81,8 +93,9 @@ function layoutAllPoints(points: VizPoint[]): LaidOut[] {
   const span = Math.max(maxx - minx, maxy - miny, maxz - minz, 1e-9);
   const s = 2 / span;
 
-  return points.map((p) => ({
+  return points.map((p, idx) => ({
     point: p,
+    idx,
     x: (p.x - cx) * s,
     y: (p.y - cy) * s,
     z: (p.z - cz) * s,
@@ -113,15 +126,22 @@ function InstancedTypeCloud({
   items,
   baseRadius,
   typeKey,
+  degree,
+  glow,
   onHover,
+  onPick,
 }: {
   geometry: THREE.BufferGeometry;
   items: LaidOut[];
   baseRadius: number;
   typeKey: string;
+  degree: Uint16Array;
+  glow: boolean;
   onHover: (p: VizPoint | null) => void;
+  onPick: (idx: number) => void;
 }) {
   const meshRef = useRef<THREE.InstancedMesh>(null);
+  const glowRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const n = items.length;
 
@@ -137,25 +157,49 @@ function InstancedTypeCloud({
     [typeKey],
   );
 
+  // Halo: misma nube, más grande, aditiva y casi transparente (brillo tipo galaxia sin postproceso).
+  const glowMat = useMemo(
+    () =>
+      new THREE.MeshBasicMaterial({
+        color: solidTypeColor(typeKey),
+        transparent: true,
+        opacity: 0.13,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+        fog: false,
+      }),
+    [typeKey],
+  );
+
   useEffect(() => {
     return () => {
       mat.dispose();
+      glowMat.dispose();
     };
-  }, [mat]);
+  }, [mat, glowMat]);
 
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh || n === 0) return;
-
+    const g = glowRef.current;
     for (let i = 0; i < n; i++) {
       const L = items[i]!;
+      // Más conexiones → punto más grande (los "hubs" del conocimiento destacan).
+      const r = baseRadius * nodeScale(degree[L.idx] ?? 0);
       dummy.position.set(L.x, L.y, L.z);
-      dummy.scale.setScalar(baseRadius);
+      dummy.scale.setScalar(r);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+      if (g) {
+        dummy.scale.setScalar(r * 2.8);
+        dummy.updateMatrix();
+        g.setMatrixAt(i, dummy.matrix);
+      }
     }
     mesh.instanceMatrix.needsUpdate = true;
-  }, [items, n, baseRadius, dummy]);
+    if (g) g.instanceMatrix.needsUpdate = true;
+  }, [items, n, baseRadius, dummy, degree, glow]);
 
   const handleMove = (e: ThreeEvent<PointerEvent>) => {
     const id = e.instanceId;
@@ -164,14 +208,95 @@ function InstancedTypeCloud({
   };
 
   return (
-    <instancedMesh
-      ref={meshRef}
-      args={[geometry, mat, n]}
-      frustumCulled={false}
-      onPointerMove={handleMove}
-      onPointerOut={() => onHover(null)}
-    />
+    <>
+      <instancedMesh
+        ref={meshRef}
+        args={[geometry, mat, n]}
+        frustumCulled={false}
+        onPointerMove={handleMove}
+        onPointerOut={() => onHover(null)}
+        onClick={(e: ThreeEvent<MouseEvent>) => {
+          e.stopPropagation();
+          const id = e.instanceId;
+          if (typeof id === 'number' && id >= 0 && id < n) onPick(items[id]!.idx);
+        }}
+      />
+      {glow && <instancedMesh ref={glowRef} args={[geometry, glowMat, n]} frustumCulled={false} raycast={() => null} />}
+    </>
   );
+}
+
+function nodeScale(deg: number): number {
+  return 1 + Math.min(deg, 14) * 0.07;
+}
+
+/** Líneas finas entre vecinos; las del punto elegido o de la búsqueda, resaltadas. */
+function EdgeLines({
+  laidOut,
+  edges,
+  visible,
+  highlight,
+}: {
+  laidOut: LaidOut[];
+  edges: [number, number, number][];
+  visible: (idx: number) => boolean;
+  highlight: ReadonlySet<number>;
+}) {
+  const { base, hot } = useMemo(() => {
+    const b: number[] = [];
+    const h: number[] = [];
+    for (const [a, c] of edges) {
+      const A = laidOut[a];
+      const C = laidOut[c];
+      if (!A || !C || !visible(a) || !visible(c)) continue;
+      const target = highlight.has(a) || highlight.has(c) ? h : b;
+      target.push(A.x, A.y, A.z, C.x, C.y, C.z);
+    }
+    const mk = (arr: number[]) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+      return g;
+    };
+    return { base: mk(b), hot: mk(h) };
+  }, [laidOut, edges, visible, highlight]);
+
+  useEffect(() => () => { base.dispose(); hot.dispose(); }, [base, hot]);
+
+  return (
+    <>
+      <lineSegments geometry={base} raycast={() => null}>
+        <lineBasicMaterial color="#8b7cf6" transparent opacity={highlight.size ? 0.06 : 0.14} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </lineSegments>
+      <lineSegments geometry={hot} raycast={() => null}>
+        <lineBasicMaterial color="#ffb347" transparent opacity={0.9} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+      </lineSegments>
+    </>
+  );
+}
+
+/** Puntos destacados (elegido, sus vecinos o resultados de búsqueda) con anillo cálido. */
+function HighlightCloud({ items, radius, color }: { items: LaidOut[]; radius: number; color: string }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const geo = useMemo(() => new THREE.SphereGeometry(1, 16, 16), []);
+  const mat = useMemo(
+    () => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }),
+    [color],
+  );
+  useEffect(() => () => { geo.dispose(); mat.dispose(); }, [geo, mat]);
+  useLayoutEffect(() => {
+    const m = ref.current;
+    if (!m) return;
+    const d = new THREE.Object3D();
+    items.forEach((L, i) => {
+      d.position.set(L.x, L.y, L.z);
+      d.scale.setScalar(radius);
+      d.updateMatrix();
+      m.setMatrixAt(i, d.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  }, [items, radius]);
+  if (!items.length) return null;
+  return <instancedMesh key={items.length} ref={ref} args={[geo, mat, items.length]} frustumCulled={false} raycast={() => null} />;
 }
 
 const TYPE_DRAW_ORDER = ['conversation', 'chunk', 'document', 'knowledge', 'preference', 'otro'] as const;
@@ -189,18 +314,70 @@ function groupByType(laidOut: LaidOut[]): { typeKey: string; items: LaidOut[] }[
   }));
 }
 
+type SceneProps = {
+  points: VizPoint[];
+  pointSize: number;
+  selectedTypes: ReadonlySet<string>;
+  onHover: (p: VizPoint | null) => void;
+  edges: [number, number, number][];
+  showEdges: boolean;
+  glow: boolean;
+  selectedIdx: number | null;
+  hitIdx: number[];
+  onPick: (idx: number | null) => void;
+  autoRotate: boolean;
+};
+
 function MultiTypeScatter({
   points,
   pointSize,
   selectedTypes,
   onHover,
-}: {
-  points: VizPoint[];
-  pointSize: number;
-  selectedTypes: ReadonlySet<string>;
-  onHover: (p: VizPoint | null) => void;
-}) {
+  edges,
+  showEdges,
+  glow,
+  selectedIdx,
+  hitIdx,
+  onPick,
+}: Omit<SceneProps, 'autoRotate'>) {
   const laidOut = useMemo(() => layoutAllPoints(points), [points]);
+  const degree = useMemo(() => {
+    const d = new Uint16Array(points.length);
+    for (const [a, b] of edges) { if (a < d.length) d[a]!++; if (b < d.length) d[b]!++; }
+    return d;
+  }, [edges, points.length]);
+  const visible = useCallback(
+    (idx: number) => {
+      const p = points[idx];
+      return !!p && isTypeVisible(selectedTypes, typeKeyForPoint(p));
+    },
+    [points, selectedTypes],
+  );
+  const highlight = useMemo(() => {
+    const h = new Set<number>(hitIdx);
+    if (selectedIdx != null) h.add(selectedIdx);
+    return h;
+  }, [hitIdx, selectedIdx]);
+  const neighborItems = useMemo(() => {
+    if (selectedIdx == null) return [] as LaidOut[];
+    const out: LaidOut[] = [];
+    for (const [a, b] of edges) {
+      if (a === selectedIdx && laidOut[b]) out.push(laidOut[b]!);
+      else if (b === selectedIdx && laidOut[a]) out.push(laidOut[a]!);
+    }
+    return out;
+  }, [edges, selectedIdx, laidOut]);
+  const hitItems = useMemo(() => hitIdx.map((i) => laidOut[i]).filter(Boolean) as LaidOut[], [hitIdx, laidOut]);
+  // Punto de la pregunta: centro de sus resultados; se une a cada uno con una línea.
+  const queryGeo = useMemo(() => {
+    if (!hitItems.length) return null;
+    const c = hitItems.reduce((acc, L) => [acc[0] + L.x, acc[1] + L.y, acc[2] + L.z], [0, 0, 0]).map((v) => v / hitItems.length);
+    const arr: number[] = [];
+    for (const L of hitItems) arr.push(c[0]!, c[1]!, c[2]!, L.x, L.y, L.z);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    return { g, c };
+  }, [hitItems]);
   const groups = useMemo(() => groupByType(laidOut), [laidOut]);
   const segments = sphereSegmentsFor(points.length);
   const geometry = useMemo(() => new THREE.SphereGeometry(1, segments, segments), [segments]);
@@ -222,24 +399,33 @@ function MultiTypeScatter({
           items={items}
           baseRadius={baseR}
           typeKey={typeKey}
+          degree={degree}
+          glow={glow}
           onHover={onHover}
+          onPick={onPick}
         />
       ))}
+      {showEdges && edges.length > 0 && <EdgeLines laidOut={laidOut} edges={edges} visible={visible} highlight={highlight} />}
+      <HighlightCloud items={neighborItems} radius={baseR * 2.2} color="#ffb347" />
+      <HighlightCloud items={hitItems} radius={baseR * 2.6} color="#ffd27a" />
+      <HighlightCloud items={selectedIdx != null && laidOut[selectedIdx] ? [laidOut[selectedIdx]!] : []} radius={baseR * 4} color="#ffffff" />
+      {queryGeo && (
+        <>
+          <lineSegments geometry={queryGeo.g} raycast={() => null}>
+            <lineBasicMaterial color="#ff8c1a" transparent opacity={0.95} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+          </lineSegments>
+          <mesh position={queryGeo.c as [number, number, number]} raycast={() => null}>
+            <sphereGeometry args={[baseR * 3.2, 20, 20]} />
+            <meshBasicMaterial color="#ff8c1a" toneMapped={false} />
+          </mesh>
+        </>
+      )}
     </>
   );
 }
 
-function EmbeddingScene({
-  points,
-  pointSize,
-  selectedTypes,
-  onHover,
-}: {
-  points: VizPoint[];
-  pointSize: number;
-  selectedTypes: ReadonlySet<string>;
-  onHover: (p: VizPoint | null) => void;
-}) {
+function EmbeddingScene(props: SceneProps) {
+  const { autoRotate, ...scatter } = props;
   const axes = useMemo(() => new THREE.AxesHelper(1.12), []);
   useEffect(() => {
     return () => {
@@ -273,7 +459,7 @@ function EmbeddingScene({
         sectionThickness={1.15}
       />
 
-      <MultiTypeScatter points={points} pointSize={pointSize} selectedTypes={selectedTypes} onHover={onHover} />
+      <MultiTypeScatter {...scatter} />
 
       <primitive object={axes} />
 
@@ -285,6 +471,8 @@ function EmbeddingScene({
         maxDistance={14}
         maxPolarAngle={Math.PI * 0.92}
         minPolarAngle={0.08}
+        autoRotate={autoRotate}
+        autoRotateSpeed={0.45}
       />
 
       <GizmoHelper alignment="bottom-right" margin={[76, 76]}>
@@ -339,12 +527,86 @@ export default function AdminEmbeddingViz3D() {
   const [hover, setHover] = useState<VizPoint | null>(null);
   /** Tipos elegidos en la leyenda; vacío = todos. */
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(() => new Set());
+  const [edges, setEdges] = useState<[number, number, number][]>([]);
+  const [edgesMaxN, setEdgesMaxN] = useState<number | null>(null);
+  const [showEdges, setShowEdges] = useState(true);
+  const [glow, setGlow] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const [detail, setDetail] = useState<EntryDetail | null>(null);
+  const [detailErr, setDetailErr] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [hits, setHits] = useState<QueryHit[] | null>(null);
+  const [searchErr, setSearchErr] = useState<string | null>(null);
+
+  const indexByEntry = useMemo(() => {
+    const m = new Map<string, number>();
+    points.forEach((p, i) => m.set(p.entryId, i));
+    return m;
+  }, [points]);
+  const hitIdx = useMemo(
+    () => (hits ?? []).map((h) => indexByEntry.get(h.entryId)).filter((i): i is number => typeof i === 'number'),
+    [hits, indexByEntry],
+  );
+  const selectedNeighbors = useMemo(() => {
+    if (selectedIdx == null) return [] as { idx: number; sim: number }[];
+    const out: { idx: number; sim: number }[] = [];
+    for (const [a, b, sim] of edges) {
+      if (a === selectedIdx) out.push({ idx: b, sim });
+      else if (b === selectedIdx) out.push({ idx: a, sim });
+    }
+    return out.sort((x, y) => y.sim - x.sim);
+  }, [edges, selectedIdx]);
+
+  const pick = useCallback(
+    (idx: number | null) => {
+      setSelectedIdx(idx);
+      setDetail(null);
+      setDetailErr(null);
+      if (idx == null) return;
+      const p = points[idx];
+      if (!p) return;
+      setAutoRotate(false);
+      fetch(`/api/admin/embedding-viz?entryId=${encodeURIComponent(p.entryId)}`)
+        .then(async (r) => {
+          const j = (await r.json()) as { ok?: boolean; entry?: EntryDetail; error?: string };
+          if (!r.ok || !j.entry) throw new Error(j.error || `HTTP ${r.status}`);
+          setDetail(j.entry);
+        })
+        .catch((e: unknown) => setDetailErr(e instanceof Error ? e.message : 'Error'));
+    },
+    [points],
+  );
+
+  const runSearch = useCallback(() => {
+    const q = query.trim();
+    if (!q) { setHits(null); return; }
+    setSearching(true);
+    setSearchErr(null);
+    fetch('/api/admin/embedding-viz', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ q, agentId: agentId.trim() || undefined, type: type || undefined }),
+    })
+      .then(async (r) => {
+        const j = (await r.json()) as { hits?: QueryHit[]; error?: string };
+        if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+        setHits(Array.isArray(j.hits) ? j.hits : []);
+        setAutoRotate(false);
+      })
+      .catch((e: unknown) => { setSearchErr(e instanceof Error ? e.message : 'Error'); setHits(null); })
+      .finally(() => setSearching(false));
+  }, [query, agentId, type]);
 
   const load = useCallback(() => {
     setLoading(true);
     setErr(null);
     setMessage(null);
     setHover(null);
+    setSelectedIdx(null);
+    setDetail(null);
+    setHits(null);
     const q = new URLSearchParams();
     q.set('limit', String(limit));
     if (agentId.trim()) q.set('agentId', agentId.trim());
@@ -358,9 +620,12 @@ export default function AdminEmbeddingViz3D() {
           setDim(null);
           setCount(0);
           setExplained(null);
+          setEdges([]);
           return;
         }
         setPoints(Array.isArray(j.points) ? j.points : []);
+        setEdges(Array.isArray(j.edges) ? j.edges : []);
+        setEdgesMaxN(typeof j.edgesMaxN === 'number' ? j.edgesMaxN : null);
         setDim(typeof j.dim === 'number' ? j.dim : null);
         setCount(typeof j.count === 'number' ? j.count : (j.points?.length ?? 0));
         setMessage(typeof j.message === 'string' ? j.message : null);
@@ -493,6 +758,38 @@ export default function AdminEmbeddingViz3D() {
         </button>
       </div>
 
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '12px' }}>
+        <form
+          onSubmit={(e) => { e.preventDefault(); runSearch(); }}
+          style={{ display: 'flex', gap: '8px', flex: '1 1 320px' }}
+        >
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Escribe una pregunta: ¿qué fragmentos recuperaría el agente?"
+            style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)' }}
+          />
+          <button type="submit" disabled={searching || !query.trim()} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #f59e0b', background: 'rgba(245,158,11,0.14)', color: 'var(--foreground)', fontSize: '13px', cursor: 'pointer' }}>
+            {searching ? 'Buscando…' : 'Buscar'}
+          </button>
+          {hits && (
+            <button type="button" onClick={() => { setHits(null); setQuery(''); }} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', fontSize: '13px', cursor: 'pointer' }}>
+              Limpiar
+            </button>
+          )}
+        </form>
+        {([
+          ['Conexiones', showEdges, setShowEdges],
+          ['Brillo', glow, setGlow],
+          ['Girar', autoRotate, setAutoRotate],
+        ] as const).map(([label, on, set]) => (
+          <button key={label} type="button" aria-pressed={on} onClick={() => set(!on)} style={legendChipStyle(on)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {searchErr && <p style={{ color: '#f87171', fontSize: '13px', marginBottom: '10px' }}>{searchErr}</p>}
+
       {err && (
         <p style={{ color: '#f87171', fontSize: '14px', marginBottom: '12px' }}>{err}</p>
       )}
@@ -502,7 +799,11 @@ export default function AdminEmbeddingViz3D() {
       {dim != null && count > 0 && (
         <p style={{ color: 'var(--muted-foreground)', fontSize: '13px', marginBottom: '10px' }}>
           {count.toLocaleString('es')} vectores · dimensión original {dim} · PCA 3D
-          {explained ? ` · conserva ${explained} de la información` : ''} · esferas coloreadas por tipo · arrastra / zoom · cursor sobre una esfera
+          {explained ? ` · conserva ${explained} de la información` : ''}
+          {edges.length > 0
+            ? ` · ${edges.length.toLocaleString('es')} conexiones`
+            : edgesMaxN && count > edgesMaxN ? ` · conexiones solo hasta ${edgesMaxN.toLocaleString('es')} puntos` : ''}
+          {' '}· clic en un punto para ver de dónde sale
         </p>
       )}
 
@@ -588,9 +889,82 @@ export default function AdminEmbeddingViz3D() {
               onCreated={({ gl }) => {
                 gl.setClearColor('#06060d', 1);
               }}
+              onPointerMissed={() => setSelectedIdx(null)}
             >
-              <EmbeddingScene points={points} pointSize={pointSize} selectedTypes={selectedTypes} onHover={setHover} />
+              <EmbeddingScene
+                points={points}
+                pointSize={pointSize}
+                selectedTypes={selectedTypes}
+                onHover={setHover}
+                edges={edges}
+                showEdges={showEdges}
+                glow={glow}
+                selectedIdx={selectedIdx}
+                hitIdx={hitIdx}
+                onPick={pick}
+                autoRotate={autoRotate && !hover}
+              />
             </Canvas>
+            {(selectedIdx != null || hits) && (
+              <aside
+                style={{
+                  position: 'absolute', top: 12, left: 12, bottom: 12, width: 'min(360px, 88%)', overflowY: 'auto',
+                  padding: '14px', borderRadius: '10px', background: 'rgba(10,10,18,0.94)', border: '1px solid rgba(255,179,71,0.35)',
+                  color: '#e2e8f0', fontSize: '12px', lineHeight: 1.5, boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
+                }}
+              >
+                <button type="button" onClick={() => { pick(null); setHits(null); }} aria-label="Cerrar" style={{ float: 'right', background: 'transparent', border: 0, color: '#94a3b8', fontSize: '16px', cursor: 'pointer' }}>×</button>
+                {selectedIdx != null && points[selectedIdx] && (
+                  <section style={{ marginBottom: hits ? 16 : 0 }}>
+                    <div style={{ fontWeight: 700, color: '#ffb347', marginBottom: 6 }}>¿De dónde sale este fragmento?</div>
+                    <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 8 }}>
+                      <div>tipo: {TYPE_LABELS[points[selectedIdx]!.type] ?? points[selectedIdx]!.type}</div>
+                      <div>agente: {points[selectedIdx]!.agentId}</div>
+                      {(detail?.metadata?.sourceFile || points[selectedIdx]!.sourceFile) && (
+                        <div>origen: {detail?.metadata?.sourceFile || points[selectedIdx]!.sourceFile}</div>
+                      )}
+                      {detail?.metadata?.chunkIndex != null && (
+                        <div>parte {detail.metadata.chunkIndex + 1}{detail.metadata.totalChunks ? ` de ${detail.metadata.totalChunks}` : ''}</div>
+                      )}
+                      {detail?.metadata?.timestamp && <div>fecha: {new Date(detail.metadata.timestamp).toLocaleString('es')}</div>}
+                    </div>
+                    <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: 'rgba(255,255,255,0.04)', padding: 8, borderRadius: 6, maxHeight: 220, overflowY: 'auto' }}>
+                      {detailErr ? `No se pudo cargar: ${detailErr}` : detail ? detail.text || '(sin texto)' : 'Cargando…'}
+                      {detail && detail.textLength > detail.text.length ? '…' : ''}
+                    </div>
+                    {selectedNeighbors.length > 0 && (
+                      <>
+                        <div style={{ fontWeight: 600, marginTop: 10, marginBottom: 4 }}>Fragmentos más parecidos</div>
+                        {selectedNeighbors.map(({ idx, sim }) => (
+                          <button key={idx} type="button" onClick={() => pick(idx)} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid rgba(255,255,255,0.06)', padding: '6px 0', color: '#cbd5e1', cursor: 'pointer', fontSize: 12 }}>
+                            <span style={{ color: '#ffb347' }}>{Math.round(sim * 100)}%</span> {(points[idx]?.label ?? '').slice(0, 110)}
+                          </button>
+                        ))}
+                      </>
+                    )}
+                  </section>
+                )}
+                {hits && (
+                  <section>
+                    <div style={{ fontWeight: 700, color: '#ffd27a', marginBottom: 6 }}>
+                      Lo que recuperaría el agente ({hits.length})
+                    </div>
+                    {hits.length === 0 && <div style={{ opacity: 0.7 }}>Sin resultados.</div>}
+                    {hits.map((h) => {
+                      const idx = indexByEntry.get(h.entryId);
+                      return (
+                        <button key={h.entryId} type="button" disabled={idx == null} onClick={() => idx != null && pick(idx)} title={idx == null ? 'No está entre los puntos cargados' : 'Ver detalle'} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid rgba(255,255,255,0.06)', padding: '6px 0', color: '#cbd5e1', cursor: idx == null ? 'default' : 'pointer', fontSize: 12, opacity: idx == null ? 0.6 : 1 }}>
+                          <span style={{ color: '#ffd27a' }}>{Math.round(h.score * 100)}%</span>{' '}
+                          {h.sourceFile ? <span style={{ opacity: 0.7 }}>[{h.sourceFile}] </span> : null}
+                          {h.label.slice(0, 120)}
+                          {idx == null ? ' · (fuera de la vista)' : ''}
+                        </button>
+                      );
+                    })}
+                  </section>
+                )}
+              </aside>
+            )}
             {hover && (
               <div
                 style={{

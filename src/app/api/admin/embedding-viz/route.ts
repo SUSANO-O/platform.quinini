@@ -33,6 +33,11 @@ export async function GET(req: NextRequest) {
   }
 
   const sp = req.nextUrl.searchParams;
+  // ?entryId= → detalle de un fragmento (texto completo + origen).
+  const entryId = sp.get('entryId')?.trim();
+  if (entryId) {
+    return forward(`${base}/api/admin/embedding-viz/entry/${encodeURIComponent(entryId)}`, hubHeaders(sp));
+  }
   const url = new URL(`${base}/api/admin/embedding-viz/points`);
   const limit = sp.get('limit');
   if (limit) url.searchParams.set('limit', limit);
@@ -41,15 +46,38 @@ export async function GET(req: NextRequest) {
   const type = sp.get('type');
   if (type) url.searchParams.set('type', type);
 
+  if (sp.get('edges') === '0') url.searchParams.set('edges', '0');
+  return forward(url.toString(), hubHeaders(sp));
+}
+
+/** POST /api/admin/embedding-viz { q, agentId?, type? } — qué recuperaría el agente para esa pregunta. */
+export async function POST(req: NextRequest) {
+  const adminId = await requireAdmin(req);
+  if (!adminId) return NextResponse.json({ error: 'No autorizado.' }, { status: 401 });
+  const base = getAibackhubBaseUrl();
+  if (!base) return NextResponse.json({ ok: false, error: 'BACKEND_URL no configurada.' }, { status: 503 });
+  const body = (await req.json().catch(() => null)) as { q?: unknown; agentId?: unknown; type?: unknown } | null;
+  const payload = {
+    q: typeof body?.q === 'string' ? body.q.slice(0, 1000) : '',
+    agentId: typeof body?.agentId === 'string' ? body.agentId : undefined,
+    type: typeof body?.type === 'string' ? body.type : undefined,
+  };
+  const headers = { ...hubHeaders(req.nextUrl.searchParams), 'content-type': 'application/json' };
+  return forward(`${base}/api/admin/embedding-viz/query`, headers, JSON.stringify(payload));
+}
+
+function hubHeaders(sp: URLSearchParams): Record<string, string> {
   const headers: Record<string, string> = { ...hubCreateHeaders() };
   const tenantOverride = sp.get('tenantId')?.trim();
   if (tenantOverride) headers['x-tenant-id'] = tenantOverride;
-
   const adminKey = process.env.AIBACKHUB_ADMIN_KEY?.trim();
   if (adminKey) headers['x-admin-key'] = adminKey;
+  return headers;
+}
 
+async function forward(url: string, headers: Record<string, string>, body?: string) {
   try {
-    const res = await fetch(url.toString(), { headers, cache: 'no-store' });
+    const res = await fetch(url, body ? { method: 'POST', headers, body, cache: 'no-store' } : { headers, cache: 'no-store' });
     const text = await res.text();
     let data: unknown;
     try {
