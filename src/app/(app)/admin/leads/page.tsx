@@ -7,7 +7,12 @@
  */
 
 import { DEMO_DAY_PRESETS, DEMO_DAYS_MIN, DEMO_DAYS_MAX } from '@/lib/admin-demo-plan';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import { RefreshCw, UserPlus } from '@/components/ui/icons';
+import {
+  Button, Callout, Chip, ChipGroup, DataTable, Field, Input, Modal, PageHeader, Select, StatCard, StatGrid, StatusPill, Toolbar,
+  type Column,
+} from '@/components/ui/atoms';
 import { toast } from 'sonner';
 
 interface LeadRow {
@@ -30,13 +35,12 @@ interface LeadRow {
 
 const PLANS = ['solo', 'team', 'plus', 'business', 'enterprise'];
 
-const STATUS_COLOR: Record<string, string> = {
-  new: '#3b82f6',
-  contacted: '#f59e0b',
-  qualified: '#8b5cf6',
-  converted: '#22c55e',
-  discarded: '#94a3b8',
-};
+const STATUS_FILTERS = [
+  { value: 'all', label: 'Todos' },
+  { value: 'pending', label: 'Por activar' },
+  { value: 'converted', label: 'Convertidos' },
+] as const;
+type StatusFilter = (typeof STATUS_FILTERS)[number]['value'];
 
 export default function AdminLeadsPage() {
   const [leads, setLeads] = useState<LeadRow[]>([]);
@@ -48,7 +52,8 @@ export default function AdminLeadsPage() {
   const [demoDays, setDemoDays] = useState(14);
   const [converting, setConverting] = useState(false);
   const [result, setResult] = useState<{ setPasswordUrl?: string; embedSnippet?: string; agentName?: string } | null>(null);
-
+  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [q, setQ] = useState('');
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -100,153 +105,186 @@ export default function AdminLeadsPage() {
     }
   }, [active, email, plan, mode, demoDays, load]);
 
-  return (
-    <div style={{ padding: 24, maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700 }}>Leads del onboarding</h1>
-        <button onClick={load} style={btnGhost}>Refrescar</button>
-      </div>
+  const pendingCount = leads.filter((l) => l.status !== 'converted').length;
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return leads.filter((l) => {
+      if (filter === 'pending' && l.status === 'converted') return false;
+      if (filter === 'converted' && l.status !== 'converted') return false;
+      if (!needle) return true;
+      return [l.businessName, l.email, l.contactName, l.agentName, l.phone, l.whatsapp]
+        .some((v) => (v ?? '').toLowerCase().includes(needle));
+    });
+  }, [leads, filter, q]);
 
-      {loading ? (
-        <p style={{ color: '#64748b' }}>Cargando…</p>
-      ) : leads.length === 0 ? (
-        <p style={{ color: '#64748b' }}>Aún no hay leads. Se crean cuando alguien completa el quiz en /crear.</p>
-      ) : (
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-            <thead>
-              <tr style={{ textAlign: 'left', color: '#64748b', borderBottom: '1px solid #e2e8f0' }}>
-                <th style={th}>Negocio</th>
-                <th style={th}>Tipo / Objetivo</th>
-                <th style={th}>Cuenta (correo)</th>
-                <th style={th}>WhatsApp</th>
-                <th style={th}>Agente</th>
-                <th style={th}>Estado</th>
-                <th style={th}>Fecha</th>
-                <th style={th}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {leads.map((l) => (
-                <tr key={l._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                  <td style={td}>{l.businessName || '—'}</td>
-                  <td style={td}>{[l.businessType, l.goal].filter(Boolean).join(' · ') || '—'}</td>
-                  <td style={td}>
-                    {l.email ? (
-                      <>
-                        {l.contactName ? <div>{l.contactName}</div> : null}
-                        <div style={{ color: '#0f172a' }}>{l.email}</div>
-                        <div style={{ fontSize: 11, color: l.existingAccount ? '#f59e0b' : '#64748b' }}>
-                          {l.existingAccount ? 'ya tenía cuenta' : l.userId ? 'cuenta creada · agente pausado hasta activar' : 'sin cuenta'}
-                        </div>
-                      </>
-                    ) : '—'}
-                  </td>
-                  <td style={td}>{l.phone || l.whatsapp || '—'}</td>
-                  <td style={td}>{l.agentName || '—'}</td>
-                  <td style={td}>
-                    <span style={{ color: STATUS_COLOR[l.status] ?? '#64748b', fontWeight: 600 }}>{l.status}</span>
-                  </td>
-                  <td style={td}>{l.createdAt ? new Date(l.createdAt).toLocaleDateString() : '—'}</td>
-                  <td style={td}>
-                    {l.status !== 'converted' ? (
-                      <button onClick={() => { setActive(l); setEmail(l.email ?? ''); }} style={btnPrimary}>{l.userId ? 'Asignar plan' : 'Convertir'}</button>
-                    ) : (
-                      <span style={{ color: '#22c55e', fontSize: 12 }}>✓ cuenta creada</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+  const columns: Column<LeadRow>[] = [
+    {
+      key: 'negocio',
+      header: 'Negocio',
+      cell: (l) => (
+        <div>
+          <div style={{ fontWeight: 600 }}>{l.businessName || '—'}</div>
+          <div className="ui-text-faint">{[l.businessType, l.goal].filter(Boolean).join(' · ') || '—'}</div>
         </div>
-      )}
-
-      {active && (
-        <div style={overlay} onClick={() => !converting && setActive(null)}>
-          <div style={modal} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>Convertir lead → cuenta + agente</h2>
-            <p style={{ color: '#64748b', fontSize: 13, marginBottom: 16 }}>
-              {active.businessName || 'Negocio'} · agente “{active.agentName || '—'}”. Se creará la cuenta, su
-              suscripción y su agente (con el conocimiento de su web si el plan lo permite).
-            </p>
-            {active.userId && (
-              <p style={{ color: '#0f766e', fontSize: 13, marginBottom: 12 }}>
-                Este lead ya tiene cuenta ({active.email}). Solo se le asignará el plan vendido y se activará su agente.
-              </p>
-            )}
-            <label style={lbl}>Correo del cliente</label>
-            <input readOnly={Boolean(active.userId)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@empresa.com" type="email" style={input} autoFocus />
-            <label style={lbl}>Plan vendido</label>
-            <select value={plan} onChange={(e) => setPlan(e.target.value)} style={input}>
-              {PLANS.map((p) => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <label style={lbl}>Tipo de alta</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" onClick={() => setMode('sale')} style={mode === 'sale' ? btnPrimary : btnGhost}>Venta</button>
-              <button type="button" onClick={() => setMode('demo')} style={mode === 'demo' ? btnPrimary : btnGhost}>Demo</button>
+      ),
+    },
+    {
+      key: 'cuenta',
+      header: 'Contacto',
+      cell: (l) =>
+        l.email ? (
+          <div>
+            {l.contactName ? <div>{l.contactName}</div> : null}
+            <div>{l.email}</div>
+            <div className="ui-text-faint" style={l.existingAccount ? { color: '#d97706' } : undefined}>
+              {l.existingAccount ? 'ya tenía cuenta' : l.userId ? 'cuenta creada · agente pausado hasta activar' : 'sin cuenta'}
             </div>
-            {mode === 'demo' && (
+          </div>
+        ) : (
+          <span className="ui-text-muted">—</span>
+        ),
+    },
+    { key: 'wa', header: 'WhatsApp', hideOnMobile: true, cell: (l) => l.phone || l.whatsapp || <span className="ui-text-muted">—</span> },
+    { key: 'agente', header: 'Agente', hideOnMobile: true, cell: (l) => l.agentName || <span className="ui-text-muted">—</span> },
+    { key: 'estado', header: 'Estado', cell: (l) => <StatusPill status={l.status} /> },
+    {
+      key: 'fecha',
+      header: 'Fecha',
+      hideOnMobile: true,
+      cell: (l) => (l.createdAt ? new Date(l.createdAt).toLocaleDateString('es') : '—'),
+    },
+    {
+      key: 'accion',
+      header: '',
+      align: 'right',
+      cell: (l) =>
+        l.status !== 'converted' ? (
+          <Button size="sm" variant="primary" onClick={() => { setActive(l); setEmail(l.email ?? ''); }}>
+            {l.userId ? 'Activar' : 'Convertir'}
+          </Button>
+        ) : (
+          <span className="ui-text-faint">✓ activo</span>
+        ),
+    },
+  ];
+
+  const closeConvert = () => { if (!converting) setActive(null); };
+
+  return (
+    <div>
+      <PageHeader
+        icon={<UserPlus size={22} />}
+        title="Leads del onboarding"
+        subtitle="Personas que armaron su agente en /crear. Actívalos con un plan vendido o una demo de prueba."
+        actions={<Button onClick={load} loading={loading} icon={<RefreshCw size={15} />}>Actualizar</Button>}
+      />
+
+      <StatGrid>
+        <StatCard label="Leads totales" value={leads.length} />
+        <StatCard label="Por activar" value={pendingCount} tone={pendingCount ? 'warn' : 'neutral'} />
+        <StatCard label="Convertidos" value={leads.length - pendingCount} tone="good" />
+      </StatGrid>
+
+      <div style={{ height: 18 }} />
+      <Toolbar>
+        <ChipGroup label="Filtrar por estado" value={filter} onChange={setFilter} options={STATUS_FILTERS} />
+        <div style={{ flex: '1 1 240px', maxWidth: 360 }}>
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar negocio, correo, agente…" aria-label="Buscar leads" />
+        </div>
+      </Toolbar>
+
+      <DataTable
+        columns={columns}
+        rows={shown}
+        rowKey={(l) => l._id}
+        loading={loading}
+        empty={leads.length ? 'Ningún lead coincide con el filtro.' : 'Aún no hay leads. Se crean cuando alguien completa el quiz en /crear.'}
+      />
+
+      <Modal
+        open={!!active}
+        onClose={closeConvert}
+        title={active?.userId ? 'Activar lead' : 'Convertir lead → cuenta + agente'}
+        subtitle={active ? `${active.businessName || 'Negocio'} · agente “${active.agentName || '—'}”` : undefined}
+        footer={
+          <>
+            <Button variant="ghost" onClick={closeConvert} disabled={converting}>Cancelar</Button>
+            <Button variant="primary" onClick={convert} loading={converting}>
+              {converting ? 'Guardando…' : mode === 'demo' ? `Activar demo ${demoDays} días` : active?.userId ? 'Asignar plan y activar' : 'Crear cuenta + agente'}
+            </Button>
+          </>
+        }
+      >
+        {active?.userId ? (
+          <Callout tone="good">Ya tiene cuenta ({active.email}). Solo se le asigna el plan y se activa su agente.</Callout>
+        ) : (
+          <Callout>Se creará la cuenta, su suscripción y su agente (con el conocimiento de su web si el plan lo permite).</Callout>
+        )}
+        <Field label="Correo del cliente">
+          {(id) => (
+            <Input id={id} readOnly={Boolean(active?.userId)} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@empresa.com" type="email" autoFocus />
+          )}
+        </Field>
+        <Field label="Plan">
+          {(id) => (
+            <Select id={id} value={plan} onChange={(e) => setPlan(e.target.value)}>
+              {PLANS.map((p) => <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>)}
+            </Select>
+          )}
+        </Field>
+        <div className="ui-field">
+          <span className="ui-field__label">Tipo de alta</span>
+          <ChipGroup label="Tipo de alta" value={mode} onChange={setMode} options={[{ value: 'sale', label: 'Venta' }, { value: 'demo', label: 'Demo' }]} />
+        </div>
+        {mode === 'demo' && (
+          <div className="ui-field">
+            <span className="ui-field__label">Días de demo</span>
+            <div className="ui-row">
+              {DEMO_DAY_PRESETS.map((d) => (
+                <Chip key={d} active={demoDays === d} onClick={() => setDemoDays(d)}>{d} días</Chip>
+              ))}
+              <Input
+                type="number" min={DEMO_DAYS_MIN} max={DEMO_DAYS_MAX} value={demoDays}
+                onChange={(e) => setDemoDays(Math.max(DEMO_DAYS_MIN, Math.min(DEMO_DAYS_MAX, Number(e.target.value) || DEMO_DAYS_MIN)))}
+                style={{ width: 90 }} aria-label="Días de demo"
+              />
+            </div>
+            <p className="ui-field__hint">
+              Plan {plan} gratis hasta el {new Date(Date.now() + demoDays * 86_400_000).toLocaleDateString('es')}. Al vencer pasa a Free (no se borra nada).
+            </p>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={!!result}
+        onClose={() => setResult(null)}
+        size="lg"
+        title="✓ Cliente listo"
+        subtitle={`Se creó la cuenta, el agente “${result?.agentName ?? ''}” y su widget. Comparte esto con el cliente:`}
+        footer={<Button variant="primary" onClick={() => setResult(null)}>Cerrar</Button>}
+      >
+        {result?.setPasswordUrl ? (
+          <Field label="1. Enlace para que ponga su contraseña">
+            {(id) => (
+              <div className="ui-row" style={{ flexWrap: 'nowrap' }}>
+                <Input id={id} readOnly value={result.setPasswordUrl} className="ui-mono" />
+                <Button onClick={() => { navigator.clipboard?.writeText(result.setPasswordUrl ?? ''); toast.message('Enlace copiado'); }}>Copiar</Button>
+              </div>
+            )}
+          </Field>
+        ) : null}
+        {result?.embedSnippet ? (
+          <Field label="2. Código del widget para su web">
+            {(id) => (
               <>
-                <label style={lbl}>Días de demo</label>
-                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  {DEMO_DAY_PRESETS.map((d) => (
-                    <button key={d} type="button" onClick={() => setDemoDays(d)} style={demoDays === d ? btnPrimary : btnGhost}>{d} días</button>
-                  ))}
-                  <input
-                    type="number" min={DEMO_DAYS_MIN} max={DEMO_DAYS_MAX} value={demoDays}
-                    onChange={(e) => setDemoDays(Math.max(DEMO_DAYS_MIN, Math.min(DEMO_DAYS_MAX, Number(e.target.value) || DEMO_DAYS_MIN)))}
-                    style={{ ...input, width: 90 }} aria-label="Días de demo"
-                  />
-                </div>
-                <p style={{ fontSize: 12, color: '#64748b', margin: '6px 0 0' }}>
-                  Plan {plan} gratis hasta el {new Date(Date.now() + demoDays * 86_400_000).toLocaleDateString('es')}. Al vencer pasa a Free (no se borra nada).
-                </p>
+                <textarea id={id} readOnly value={result.embedSnippet} className="ui-input ui-mono" style={{ height: 120, resize: 'vertical' }} />
+                <div><Button size="sm" onClick={() => { navigator.clipboard?.writeText(result.embedSnippet ?? ''); toast.message('Código del widget copiado'); }}>Copiar código</Button></div>
               </>
             )}
-            <div style={{ display: 'flex', gap: 8, marginTop: 16, justifyContent: 'flex-end' }}>
-              <button onClick={() => setActive(null)} disabled={converting} style={btnGhost}>Cancelar</button>
-              <button onClick={convert} disabled={converting} style={btnPrimary}>
-                {converting ? 'Guardando…' : mode === 'demo' ? `Activar demo ${demoDays} días` : active.userId ? 'Asignar plan y activar' : 'Crear cuenta + agente'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {result && (
-        <div style={overlay} onClick={() => setResult(null)}>
-          <div style={{ ...modal, maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
-            <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 4 }}>✓ Cliente listo</h2>
-            <p style={{ color: '#64748b', fontSize: 13, marginBottom: 16 }}>
-              Se creó la cuenta, el agente “{result.agentName}” y su widget. Comparte estos dos con el cliente:
-            </p>
-
-            <label style={lbl}>1. Enlace para que ponga su contraseña</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input readOnly value={result.setPasswordUrl ?? ''} style={{ ...input, fontSize: 12 }} />
-              <button style={btnGhost} onClick={() => { navigator.clipboard?.writeText(result.setPasswordUrl ?? ''); toast.message('Enlace copiado'); }}>Copiar</button>
-            </div>
-
-            <label style={{ ...lbl, marginTop: 14 }}>2. Código del widget para su web</label>
-            <textarea readOnly value={result.embedSnippet ?? ''} style={{ ...input, fontSize: 12, height: 120, fontFamily: 'monospace', resize: 'vertical' }} />
-            <button style={{ ...btnGhost, marginTop: 6 }} onClick={() => { navigator.clipboard?.writeText(result.embedSnippet ?? ''); toast.message('Código del widget copiado'); }}>Copiar código del widget</button>
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-              <button onClick={() => setResult(null)} style={btnPrimary}>Cerrar</button>
-            </div>
-          </div>
-        </div>
-      )}
+          </Field>
+        ) : null}
+      </Modal>
     </div>
   );
 }
-
-const th: React.CSSProperties = { padding: '8px 10px', fontWeight: 600 };
-const td: React.CSSProperties = { padding: '10px' };
-const lbl: React.CSSProperties = { display: 'block', fontSize: 12, color: '#64748b', margin: '10px 0 4px' };
-const input: React.CSSProperties = { width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid #cbd5e1', fontSize: 14 };
-const btnPrimary: React.CSSProperties = { background: '#006B7D', color: '#fff', border: 'none', borderRadius: 8, padding: '8px 14px', fontWeight: 600, cursor: 'pointer', fontSize: 13 };
-const btnGhost: React.CSSProperties = { background: 'transparent', color: '#334155', border: '1px solid #cbd5e1', borderRadius: 8, padding: '8px 14px', fontWeight: 600, cursor: 'pointer', fontSize: 13 };
-const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, padding: 16 };
-const modal: React.CSSProperties = { background: '#fff', borderRadius: 16, padding: 24, width: '100%', maxWidth: 440, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' };

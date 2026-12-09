@@ -12,3 +12,6 @@ export { statusInfo, type StatusTone } from './status';
 export { DataTable, type Column } from './data-table';
 export { PageHeader, Toolbar } from './page-header';
 export { FloatingPanel, PanelSection } from './floating-panel';
+export { Modal, Callout } from './modal';
+export { Menu, type MenuItem } from './menu';
+export { ProgressBar, Disclosure } from './progress';

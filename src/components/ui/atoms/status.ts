@@ -4,6 +4,8 @@ export type StatusTone = 'neutral' | 'info' | 'good' | 'warn' | 'bad';
 const MAP: Record<string, { label: string; tone: StatusTone }> = {
   new: { label: 'Nuevo', tone: 'info' },
   contacted: { label: 'Contactado', tone: 'warn' },
+  qualified: { label: 'Calificado', tone: 'info' },
+  discarded: { label: 'Descartado', tone: 'neutral' },
   converted: { label: 'Convertido', tone: 'good' },
   lost: { label: 'Perdido', tone: 'bad' },
   active: { label: 'Activo', tone: 'good' },

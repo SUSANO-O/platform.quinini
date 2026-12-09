@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
-import { Search, ChevronLeft, ChevronRight, RefreshCw, UserRound, CreditCard, ShieldOff } from '@/components/ui/icons';
+import { Search, ChevronLeft, ChevronRight, RefreshCw, UserRound, CreditCard, ShieldOff, Users, Lock, MoreHorizontal } from '@/components/ui/icons';
+import {
+  Badge, Button, ChipGroup, DataTable, Field, Input, Menu, Modal, PageHeader, Select, StatusPill, Toolbar,
+  type Column,
+} from '@/components/ui/atoms';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useAuth } from '@/hooks/use-auth';
@@ -29,21 +33,16 @@ interface UserRow {
 
 const PROVIDER_OPTIONS = ['google', 'vertex', 'huggingface', 'openai', 'anthropic', 'deepseek'] as const;
 
-const STATUS_LABELS: Record<string, { label: string; color: string; bg: string }> = {
-  trialing:   { label: 'Trial',    color: '#f59e0b', bg: 'rgba(245,158,11,0.1)' },
-  active:     { label: 'Activo',   color: '#22c55e', bg: 'rgba(34,197,94,0.1)' },
-  canceled:   { label: 'Cancelado',color: '#ef4444', bg: 'rgba(239,68,68,0.1)' },
-  past_due:   { label: 'Vencido',  color: '#ef4444', bg: 'rgba(239,68,68,0.1)' },
-  incomplete: { label: 'Incompleto',color:'#94a3b8', bg: 'rgba(148,163,184,0.1)' },
-  no_sub:     { label: 'Sin sub',  color: '#94a3b8', bg: 'rgba(148,163,184,0.1)' },
-};
-
 const FILTERS = [
   { value: '', label: 'Todos' },
-  { value: 'trialing', label: 'Trial' },
+  { value: 'trialing', label: 'En prueba' },
   { value: 'active', label: 'Activos' },
   { value: 'canceled', label: 'Cancelados' },
-];
+] as const;
+
+function compact(n: number) {
+  return n > 999 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
 
 export default function AdminUsersPage() {
   const { user: currentUser } = useAuth();
@@ -63,6 +62,9 @@ export default function AdminUsersPage() {
   const [resetting2fa, setResetting2fa] = useState(false);
   const [lockDrafts, setLockDrafts] = useState<Record<string, string>>({});
   const [savingLockUid, setSavingLockUid] = useState<string | null>(null);
+  /** Usuario cuyo acceso (candado landing + proveedores IA) se edita en el modal. */
+  const [accessUid, setAccessUid] = useState<string | null>(null);
+  const accessUser = accessUid ? users.find((u) => u.uid === accessUid) : null;
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -78,13 +80,6 @@ export default function AdminUsersPage() {
   }, [page, search, filter]);
 
   useEffect(() => { load(); }, [load]);
-
-  const inputStyle: React.CSSProperties = {
-    padding: '8px 12px', borderRadius: '8px', border: '1px solid var(--border)',
-    background: 'var(--background)', color: 'var(--foreground)', fontSize: '13px', outline: 'none',
-  };
-
-  const cols = '2fr 1fr 1fr 0.7fr 0.7fr 1fr 1fr 1.6fr';
 
   async function impersonate(uid: string) {
     setImpersonating(true);
@@ -175,8 +170,67 @@ export default function AdminUsersPage() {
     }
   }
 
+  const columns: Column<UserRow>[] = [
+    {
+      key: 'user',
+      header: 'Usuario',
+      cell: (u) => (
+        <div style={{ minWidth: 0 }}>
+          <div className="ui-row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+            <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 280 }}>{u.email}</span>
+            {u.role === 'admin' && <Badge tone="info">admin</Badge>}
+            {u.landingAccessLockEnabled && <span title="Candado de landing activo"><Lock size={12} /></span>}
+          </div>
+          {u.displayName && <div className="ui-text-faint">{u.displayName}</div>}
+        </div>
+      ),
+    },
+    {
+      key: 'estado',
+      header: 'Estado',
+      cell: (u) => (
+        <div>
+          <StatusPill status={u.status === 'no_sub' ? 'Sin suscripción' : u.status} />
+          {u.status === 'trialing' && (
+            <div className="ui-text-faint" style={u.trialDaysRemaining <= 1 ? { color: '#dc2626' } : undefined}>
+              {u.trialDaysRemaining === 0 ? 'Último día' : `${u.trialDaysRemaining} d restantes`}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    { key: 'plan', header: 'Plan', cell: (u) => <span style={{ textTransform: 'capitalize' }}>{u.plan}</span> },
+    { key: 'widgets', header: 'Widgets', align: 'right', hideOnMobile: true, cell: (u) => <span className={u.widgets ? '' : 'ui-text-muted'}>{u.widgets}</span> },
+    { key: 'agents', header: 'Agentes', align: 'right', hideOnMobile: true, cell: (u) => <span className={u.agents ? '' : 'ui-text-muted'}>{u.agents}</span> },
+    { key: 'req', header: 'Req/mes', align: 'right', hideOnMobile: true, cell: (u) => <span className={u.requestsThisMonth ? '' : 'ui-text-muted'}>{compact(u.requestsThisMonth)}</span> },
+    {
+      key: 'alta',
+      header: 'Registro',
+      hideOnMobile: true,
+      cell: (u) => <span className="ui-text-muted" style={{ whiteSpace: 'nowrap' }}>{new Date(u.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}</span>,
+    },
+    {
+      key: 'acciones',
+      header: '',
+      align: 'right',
+      cell: (u) =>
+        u.role === 'admin' || u.uid === currentUser?.uid ? null : (
+          <Menu
+            label={`Acciones de ${u.email}`}
+            trigger={<MoreHorizontal size={18} />}
+            items={[
+              { label: 'Gestionar suscripción', icon: <CreditCard size={15} />, onSelect: () => setSubModalUid(u.uid) },
+              { label: 'Suplantar', icon: <UserRound size={15} />, onSelect: () => setImpersonateTarget(u.uid) },
+              { label: 'Acceso y proveedores IA', icon: <Lock size={15} />, onSelect: () => setAccessUid(u.uid) },
+              { label: 'Desactivar 2FA', icon: <ShieldOff size={15} />, danger: true, onSelect: () => setReset2faTarget(u.uid) },
+            ]}
+          />
+        ),
+    },
+  ];
+
   return (
-    <div style={{ padding: '32px' }}>
+    <div>
       {subModalUid && subModalUser && (
         <SubscriptionManagerModal
           userId={subModalUid}
@@ -208,394 +262,92 @@ export default function AdminUsersPage() {
         onConfirm={() => impersonateTarget && void impersonate(impersonateTarget)}
         onCancel={() => setImpersonateTarget(null)}
       />
-      <h1 style={{ fontSize: '22px', fontWeight: 800, marginBottom: '4px' }}>Usuarios</h1>
-      <p style={{ color: 'var(--muted-foreground)', fontSize: '13px', marginBottom: '24px' }}>
-        {total} usuarios registrados
-      </p>
+      <PageHeader
+        icon={<Users size={22} />}
+        title="Usuarios"
+        subtitle={`${total} usuarios registrados`}
+        actions={<Button onClick={load} loading={loading} icon={<RefreshCw size={15} />}>Actualizar</Button>}
+      />
 
-      {/* Filters */}
-      <div style={{ display: 'flex', gap: '10px', marginBottom: '20px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative' }}>
-          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted-foreground)' }} />
-          <input
-            style={{ ...inputStyle, paddingLeft: '30px', width: '220px' }}
-            placeholder="Buscar por email..."
+      <Toolbar>
+        <div style={{ flex: '1 1 240px', maxWidth: 340, position: 'relative' }}>
+          <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--muted-foreground)', pointerEvents: 'none' }} />
+          <Input
+            style={{ paddingLeft: 30 }}
+            placeholder="Buscar por correo…"
+            aria-label="Buscar usuarios"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           />
         </div>
-        <div style={{ display: 'flex', gap: '6px' }}>
-          {FILTERS.map((f) => (
-            <button key={f.value} onClick={() => { setFilter(f.value); setPage(1); }} style={{
-              padding: '7px 14px', borderRadius: '8px', fontSize: '12px', fontWeight: 600,
-              border: `1px solid ${filter === f.value ? '#6366f1' : 'var(--border)'}`,
-              background: filter === f.value ? 'rgba(99,102,241,0.1)' : 'var(--background)',
-              color: filter === f.value ? '#6366f1' : 'var(--muted-foreground)', cursor: 'pointer',
-            }}>
-              {f.label}
-            </button>
-          ))}
-        </div>
-        <button onClick={load} style={{
-          padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border)',
-          background: 'var(--background)', cursor: 'pointer', display: 'flex', alignItems: 'center',
-        }}>
-          <RefreshCw size={13} style={{ color: 'var(--muted-foreground)' }} />
-        </button>
-      </div>
+        <ChipGroup
+          label="Filtrar por estado"
+          value={filter as (typeof FILTERS)[number]['value']}
+          onChange={(v) => { setFilter(v); setPage(1); }}
+          options={FILTERS}
+        />
+      </Toolbar>
 
-      {/* Desktop table */}
-      <div className="hidden md:block" style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'auto' }}>
-        <div style={{ minWidth: 820 }}>
-          {/* Header */}
-          <div style={{ display: 'grid', gridTemplateColumns: cols, gap: '10px', padding: '11px 20px', borderBottom: '1px solid var(--border)', background: 'rgba(0,0,0,0.02)' }}>
-            {['Email', 'Estado', 'Plan', 'Widgets', 'Agentes', 'Req/mes', 'Registro', 'Acciones / Política IA'].map((h) => (
-              <span key={h} style={{ fontSize: '11px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</span>
-            ))}
-          </div>
+      <DataTable
+        columns={columns}
+        rows={users}
+        rowKey={(u) => u.uid}
+        loading={loading}
+        empty="No hay usuarios con ese filtro."
+      />
 
-          {loading ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--muted-foreground)', fontSize: '13px' }}>
-              Cargando...
-            </div>
-          ) : users.length === 0 ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--muted-foreground)', fontSize: '13px' }}>
-              No hay usuarios con ese filtro.
-            </div>
-          ) : (
-            users.map((u, i) => {
-              const st = STATUS_LABELS[u.status] || STATUS_LABELS.no_sub;
-              const { trialDaysRemaining } = u;
-              return (
-                <div key={u.uid} style={{
-                  display: 'grid', gridTemplateColumns: cols, gap: '10px',
-                  padding: '12px 20px', borderTop: i > 0 ? '1px solid var(--border)' : undefined,
-                  alignItems: 'center',
-                }}>
-                  {/* Email */}
-                  <div style={{ minWidth: 0 }}>
-                    <p style={{ fontSize: '13px', fontWeight: 600, marginBottom: '1px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {u.email}
-                    </p>
-                    {u.displayName && <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: 0 }}>{u.displayName}</p>}
-                    {u.role === 'admin' && (
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#6366f1', background: 'rgba(99,102,241,0.1)', padding: '1px 6px', borderRadius: '4px' }}>admin</span>
-                    )}
-                    {u.role !== 'admin' && u.uid !== currentUser?.uid && (
-                      <AdminLandingAccessLockControl
-                        enabled={Boolean(u.landingAccessLockEnabled)}
-                        accessCode={lockDrafts[u.uid] ?? u.landingAccessCode ?? ''}
-                        saving={savingLockUid === u.uid}
-                        onToggle={(enabled) => void patchLandingLock(u.uid, { enabled, regenerate: enabled && !u.landingAccessCode })}
-                        onRegenerate={() => void patchLandingLock(u.uid, { enabled: true, regenerate: true })}
-                        onCodeChange={(code) => setLockDrafts((prev) => ({ ...prev, [u.uid]: code }))}
-                        onSaveCode={() => void patchLandingLock(u.uid, {
-                          enabled: true,
-                          accessCode: lockDrafts[u.uid] ?? u.landingAccessCode ?? '',
-                        })}
-                      />
-                    )}
-                  </div>
-                  {/* Status */}
-                  <div>
-                    <span style={{ fontSize: '11px', fontWeight: 700, color: st.color, background: st.bg, padding: '3px 8px', borderRadius: '6px', whiteSpace: 'nowrap' }}>
-                      {st.label}
-                    </span>
-                    {u.status === 'trialing' && (
-                      <p style={{ fontSize: '10px', color: trialDaysRemaining <= 1 ? '#ef4444' : 'var(--muted-foreground)', marginTop: '2px', margin: '2px 0 0' }}>
-                        {trialDaysRemaining === 0 ? 'Último día' : `${trialDaysRemaining}d restantes`}
-                      </p>
-                    )}
-                  </div>
-                  {/* Plan */}
-                  <span style={{ fontSize: '12px', textTransform: 'capitalize' }}>{u.plan}</span>
-                  {/* Widgets */}
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: u.widgets > 0 ? '#0d9488' : 'var(--muted-foreground)' }}>
-                    {u.widgets}
-                  </span>
-                  {/* Agents */}
-                  <span style={{ fontSize: '13px', fontWeight: 700, color: u.agents > 0 ? '#6366f1' : 'var(--muted-foreground)' }}>
-                    {u.agents}
-                  </span>
-                  {/* Requests this month */}
-                  <span style={{ fontSize: '12px', fontWeight: u.requestsThisMonth > 0 ? 700 : 400, color: u.requestsThisMonth > 0 ? '#a855f7' : 'var(--muted-foreground)' }}>
-                    {u.requestsThisMonth > 999 ? `${(u.requestsThisMonth / 1000).toFixed(1)}k` : u.requestsThisMonth}
-                  </span>
-                  {/* Date */}
-                  <span style={{ fontSize: '11px', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
-                    {new Date(u.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}
-                  </span>
-                  {/* Suplantar */}
-                  <div>
-                    {u.role === 'admin' || u.uid === currentUser?.uid ? (
-                      <span style={{ fontSize: '11px', color: 'var(--muted-foreground)' }}>—</span>
-                    ) : (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'flex-start' }}>
-                        <button
-                          type="button"
-                          onClick={() => setSubModalUid(u.uid)}
-                          title="Gestionar suscripción"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5,
-                            padding: '5px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
-                            border: '1px solid rgba(34,197,94,0.45)', background: 'rgba(34,197,94,0.08)',
-                            color: '#16a34a', cursor: 'pointer',
-                          }}
-                        >
-                          <CreditCard size={12} />
-                          Suscripción
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setReset2faTarget(u.uid)}
-                          title="Desactivar 2FA del usuario"
-                          style={{
-                            display: 'inline-flex', alignItems: 'center', gap: 5,
-                            padding: '5px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
-                            border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.07)',
-                            color: '#dc2626', cursor: 'pointer',
-                          }}
-                        >
-                          <ShieldOff size={12} />
-                          Reset 2FA
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setImpersonateTarget(u.uid)}
-                          title="Abrir el dashboard como este usuario"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '5px 10px',
-                            borderRadius: '8px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            border: '1px solid rgba(99,102,241,0.45)',
-                            background: 'rgba(99,102,241,0.08)',
-                            color: '#6366f1',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <UserRound size={12} />
-                          Suplantar
-                        </button>
-                        <select
-                          value={(u.allowedModelProviders ?? []).join(',')}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            const providers = value ? value.split(',').filter(Boolean) : [];
-                            void saveProviderPolicy(u.uid, providers);
-                          }}
-                          disabled={savingPolicyUid === u.uid}
-                          style={{
-                            padding: '4px 8px',
-                            borderRadius: '8px',
-                            border: '1px solid var(--border)',
-                            background: 'var(--background)',
-                            color: 'var(--foreground)',
-                            fontSize: '11px',
-                          }}
-                        >
-                          <option value="">Todos los proveedores</option>
-                          {PROVIDER_OPTIONS.map((p) => (
-                            <option key={p} value={p}>Solo {p}</option>
-                          ))}
-                          <option value="google,vertex">Solo google + vertex</option>
-                        </select>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Mobile cards */}
-      <div className="md:hidden" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {loading ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--muted-foreground)', fontSize: '13px', background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px' }}>
-            Cargando...
-          </div>
-        ) : users.length === 0 ? (
-          <div style={{ padding: '40px', textAlign: 'center', color: 'var(--muted-foreground)', fontSize: '13px', background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px' }}>
-            No hay usuarios con ese filtro.
-          </div>
-        ) : (
-          users.map((u) => {
-            const st = STATUS_LABELS[u.status] || STATUS_LABELS.no_sub;
-            const { trialDaysRemaining } = u;
-            return (
-              <article
-                key={u.uid}
-                style={{
-                  background: 'var(--card)',
-                  border: '1px solid var(--border)',
-                  borderRadius: '14px',
-                  padding: '16px',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', marginBottom: '12px' }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <p style={{ fontSize: '14px', fontWeight: 700, marginBottom: '2px', wordBreak: 'break-all' }}>{u.email}</p>
-                    {u.displayName && <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', margin: 0 }}>{u.displayName}</p>}
-                    {u.role === 'admin' && (
-                      <span style={{ fontSize: '10px', fontWeight: 700, color: '#6366f1', background: 'rgba(99,102,241,0.1)', padding: '1px 6px', borderRadius: '4px', marginTop: '4px', display: 'inline-block' }}>admin</span>
-                    )}
-                    {u.role !== 'admin' && u.uid !== currentUser?.uid && (
-                      <AdminLandingAccessLockControl
-                        enabled={Boolean(u.landingAccessLockEnabled)}
-                        accessCode={lockDrafts[u.uid] ?? u.landingAccessCode ?? ''}
-                        saving={savingLockUid === u.uid}
-                        onToggle={(enabled) => void patchLandingLock(u.uid, { enabled, regenerate: enabled && !u.landingAccessCode })}
-                        onRegenerate={() => void patchLandingLock(u.uid, { enabled: true, regenerate: true })}
-                        onCodeChange={(code) => setLockDrafts((prev) => ({ ...prev, [u.uid]: code }))}
-                        onSaveCode={() => void patchLandingLock(u.uid, {
-                          enabled: true,
-                          accessCode: lockDrafts[u.uid] ?? u.landingAccessCode ?? '',
-                        })}
-                      />
-                    )}
-                  </div>
-                  <span style={{ fontSize: '11px', fontWeight: 700, color: st.color, background: st.bg, padding: '3px 8px', borderRadius: '6px', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                    {st.label}
-                  </span>
-                </div>
-
-                {u.status === 'trialing' && (
-                  <p style={{ fontSize: '11px', color: trialDaysRemaining <= 1 ? '#ef4444' : 'var(--muted-foreground)', margin: '0 0 12px' }}>
-                    {trialDaysRemaining === 0 ? 'Último día de trial' : `${trialDaysRemaining} días de trial restantes`}
-                  </p>
-                )}
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '14px' }}>
-                  <div>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 2px' }}>Plan</p>
-                    <p style={{ fontSize: '13px', margin: 0, textTransform: 'capitalize' }}>{u.plan}</p>
-                  </div>
-                  <div>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 2px' }}>Registro</p>
-                    <p style={{ fontSize: '12px', margin: 0, color: 'var(--muted-foreground)' }}>
-                      {new Date(u.createdAt).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </p>
-                  </div>
-                  <div>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 2px' }}>Widgets</p>
-                    <p style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: u.widgets > 0 ? '#0d9488' : 'var(--muted-foreground)' }}>{u.widgets}</p>
-                  </div>
-                  <div>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 2px' }}>Agentes</p>
-                    <p style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: u.agents > 0 ? '#6366f1' : 'var(--muted-foreground)' }}>{u.agents}</p>
-                  </div>
-                  <div style={{ gridColumn: '1 / -1' }}>
-                    <p style={{ fontSize: '10px', fontWeight: 700, color: 'var(--muted-foreground)', textTransform: 'uppercase', letterSpacing: '0.04em', margin: '0 0 2px' }}>Req/mes</p>
-                    <p style={{ fontSize: '14px', fontWeight: u.requestsThisMonth > 0 ? 700 : 400, margin: 0, color: u.requestsThisMonth > 0 ? '#a855f7' : 'var(--muted-foreground)' }}>
-                      {u.requestsThisMonth > 999 ? `${(u.requestsThisMonth / 1000).toFixed(1)}k` : u.requestsThisMonth}
-                    </p>
-                  </div>
-                </div>
-
-                {u.role === 'admin' || u.uid === currentUser?.uid ? (
-                  <span style={{ fontSize: '11px', color: 'var(--muted-foreground)' }}>Sin acciones de suplantación</span>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    <button
-                      type="button"
-                      onClick={() => setSubModalUid(u.uid)}
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                        width: '100%', padding: '8px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700,
-                        border: '1px solid rgba(34,197,94,0.45)', background: 'rgba(34,197,94,0.08)',
-                        color: '#16a34a', cursor: 'pointer',
-                      }}
-                    >
-                      <CreditCard size={13} />
-                      Gestionar suscripción
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setReset2faTarget(u.uid)}
-                      style={{
-                        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 5,
-                        width: '100%', padding: '8px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700,
-                        border: '1px solid rgba(239,68,68,0.35)', background: 'rgba(239,68,68,0.07)',
-                        color: '#dc2626', cursor: 'pointer',
-                      }}
-                    >
-                      <ShieldOff size={13} />
-                      Reset 2FA
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImpersonateTarget(u.uid)}
-                      title="Abrir el dashboard como este usuario"
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '5px',
-                        width: '100%',
-                        padding: '8px 12px',
-                        borderRadius: '8px',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        border: '1px solid rgba(99,102,241,0.45)',
-                        background: 'rgba(99,102,241,0.08)',
-                        color: '#6366f1',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <UserRound size={13} />
-                      Suplantar
-                    </button>
-                    <select
-                      value={(u.allowedModelProviders ?? []).join(',')}
-                      onChange={(e) => {
-                        const value = e.target.value;
-                        const providers = value ? value.split(',').filter(Boolean) : [];
-                        void saveProviderPolicy(u.uid, providers);
-                      }}
-                      disabled={savingPolicyUid === u.uid}
-                      style={{
-                        width: '100%',
-                        padding: '8px 10px',
-                        borderRadius: '8px',
-                        border: '1px solid var(--border)',
-                        background: 'var(--background)',
-                        color: 'var(--foreground)',
-                        fontSize: '12px',
-                      }}
-                    >
-                      <option value="">Todos los proveedores</option>
-                      {PROVIDER_OPTIONS.map((p) => (
-                        <option key={p} value={p}>Solo {p}</option>
-                      ))}
-                      <option value="google,vertex">Solo google + vertex</option>
-                    </select>
-                  </div>
-                )}
-              </article>
-            );
-          })
-        )}
-      </div>
-
-      {/* Pagination */}
       {pages > 1 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '12px', marginTop: '20px' }}>
-          <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1}
-            style={{ display: 'flex', alignItems: 'center', padding: '6px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--background)', cursor: page === 1 ? 'not-allowed' : 'pointer', opacity: page === 1 ? 0.4 : 1 }}>
-            <ChevronLeft size={14} />
-          </button>
-          <span style={{ fontSize: '13px', color: 'var(--muted-foreground)' }}>Página {page} de {pages}</span>
-          <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page === pages}
-            style={{ display: 'flex', alignItems: 'center', padding: '6px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--background)', cursor: page === pages ? 'not-allowed' : 'pointer', opacity: page === pages ? 0.4 : 1 }}>
-            <ChevronRight size={14} />
-          </button>
+        <div className="ui-row" style={{ justifyContent: 'center', marginTop: 16 }}>
+          <Button size="sm" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} aria-label="Página anterior" icon={<ChevronLeft size={14} />} />
+          <span className="ui-text-muted" style={{ fontSize: 13 }}>Página {page} de {pages}</span>
+          <Button size="sm" onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page === pages} aria-label="Página siguiente" icon={<ChevronRight size={14} />} />
         </div>
       )}
+
+      <Modal
+        open={!!accessUser}
+        onClose={() => setAccessUid(null)}
+        title="Acceso del usuario"
+        subtitle={accessUser?.email}
+        footer={<Button variant="primary" onClick={() => setAccessUid(null)}>Listo</Button>}
+      >
+        {accessUser && (
+          <>
+            <Field label="Proveedores de IA permitidos" hint="Limita qué modelos puede usar en sus agentes.">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={(accessUser.allowedModelProviders ?? []).join(',')}
+                  disabled={savingPolicyUid === accessUser.uid}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    void saveProviderPolicy(accessUser.uid, value ? value.split(',').filter(Boolean) : []);
+                  }}
+                >
+                  <option value="">Todos los proveedores</option>
+                  {PROVIDER_OPTIONS.map((p) => <option key={p} value={p}>Solo {p}</option>)}
+                  <option value="google,vertex">Solo google + vertex</option>
+                </Select>
+              )}
+            </Field>
+            <div className="ui-field">
+              <span className="ui-field__label">Candado de la landing</span>
+              <AdminLandingAccessLockControl
+                enabled={Boolean(accessUser.landingAccessLockEnabled)}
+                accessCode={lockDrafts[accessUser.uid] ?? accessUser.landingAccessCode ?? ''}
+                saving={savingLockUid === accessUser.uid}
+                onToggle={(enabled) => void patchLandingLock(accessUser.uid, { enabled, regenerate: enabled && !accessUser.landingAccessCode })}
+                onRegenerate={() => void patchLandingLock(accessUser.uid, { enabled: true, regenerate: true })}
+                onCodeChange={(code) => setLockDrafts((prev) => ({ ...prev, [accessUser.uid]: code }))}
+                onSaveCode={() => void patchLandingLock(accessUser.uid, {
+                  enabled: true,
+                  accessCode: lockDrafts[accessUser.uid] ?? accessUser.landingAccessCode ?? '',
+                })}
+              />
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

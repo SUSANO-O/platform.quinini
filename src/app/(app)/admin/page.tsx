@@ -2,9 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { getHubUiBase } from '@/lib/hub-ui-url';
-import { BRAND, STATE, PLAN_ACCENTS, METRIC } from '@/lib/brand-colors';
+import { STATE } from '@/lib/brand-colors';
 import Link from 'next/link';
 import { Users, Boxes, TrendingUp, Clock, XCircle, CheckCircle, AlertTriangle, Ban, Activity, ShoppingBag, LayoutDashboard, Database, Cpu, Network, HardDrive } from '@/components/ui/icons';
+import {
+  Badge, Button, Callout, Card, CardHeader, ChipGroup, DataTable, Disclosure, Field, Input, PageHeader, ProgressBar, Select,
+  StatCard, StatGrid, StatusPill, Toolbar, type Column,
+} from '@/components/ui/atoms';
 
 interface UserQuota {
   userId: string;
@@ -115,32 +119,9 @@ const SVC_ICON: Record<string, React.ComponentType<{ size: number; style?: React
   'Caché': HardDrive,
 };
 
-const PLAN_COLOR: Record<string, string> = {
-  free: METRIC.neutral,
-  ...PLAN_ACCENTS,
-  enterprise: '#a855f7',
-};
 
-function QuotaBar({ percent }: { percent: number }) {
-  const clamped = Math.min(percent, 100);
-  const color = percent >= 100 ? STATE.error : percent >= 80 ? STATE.warning : STATE.success;
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-      <div style={{ flex: 1, height: '6px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
-        <div style={{ height: '100%', width: `${clamped}%`, background: color, borderRadius: '999px', transition: 'width 0.3s' }} />
-      </div>
-      <span style={{ fontSize: '11px', fontWeight: 700, color, minWidth: '36px', textAlign: 'right' }}>
-        {percent}%
-      </span>
-    </div>
-  );
-}
-
-const STATUS_COLOR: Record<string, string> = {
-  active: '#22c55e',
-  exhausted: '#ef4444',
-  expired: '#64748b',
-};
+const PACK_STATUS: Record<string, string> = { active: 'Activo', exhausted: 'Agotado', expired: 'Vencido' };
+const ALL_PLANS = ['free', 'solo', 'team', 'plus', 'business', 'enterprise'] as const;
 
 export default function AdminPage() {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -167,31 +148,12 @@ export default function AdminPage() {
   /** Misma base que dashboard MCP; enlaces del panel Admin solo exponen vars NEXT_PUBLIC_* en el cliente. */
   const hubUiBase = getHubUiBase();
 
-  const metricCards = stats ? [
-    { label: 'Usuarios totales',       value: stats.totalUsers,         icon: Users,         color: METRIC.neutral },
-    { label: 'Widgets creados',        value: stats.totalWidgets,        icon: Boxes,         color: METRIC.neutral },
-    { label: 'En trial',               value: stats.trialing,            icon: Clock,         color: STATE.warning },
-    { label: 'Suscripciones activas',  value: stats.active,              icon: CheckCircle,   color: STATE.success },
-    { label: 'Canceladas',             value: stats.canceled,            icon: XCircle,       color: STATE.error },
-    { label: 'MRR estimado',           value: `$${stats.mrr}`,           icon: TrendingUp,    color: BRAND.warm },
-    { label: 'Conversaciones este mes',value: stats.requestsThisMonth.toLocaleString('es'), icon: Activity, color: BRAND.primary },
-    { label: 'Usuarios sobre límite',  value: stats.usersOverQuota,      icon: Ban,           color: STATE.error },
-    { label: 'Usuarios al 80 %+',      value: stats.usersNearQuota,      icon: AlertTriangle, color: STATE.warning },
-  ] : [];
 
   const filteredUsers = (stats?.perUserRequests ?? []).filter((u) => {
     if (quotaFilter === 'over') return u.limit !== -1 && u.percent >= 100;
     if (quotaFilter === 'near') return u.limit !== -1 && u.percent >= 80 && u.percent < 100;
     return true;
   });
-
-  const spin = (
-    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--muted-foreground)' }}>
-      <div style={{ width: 18, height: 18, border: '2px solid var(--border)', borderTopColor: '#6366f1', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
-      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
-      Cargando...
-    </div>
-  );
 
   const runReminders = async (dryRun: boolean) => {
     setSendingReminders(true);
@@ -234,447 +196,234 @@ export default function AdminPage() {
     }
   };
 
+  const svcColor = (st: string) => SVC_STATUS_COLOR[st] ?? STATE.error;
+  const shownPacks = (packs?.packs ?? []).filter((p) => packFilter === 'all' || p.status === packFilter);
+  const capacityPct = stats && stats.totalCapacity > 0 ? (stats.requestsThisMonth / stats.totalCapacity) * 100 : 0;
+
+  const quotaColumns: Column<UserQuota>[] = [
+    { key: 'email', header: 'Usuario', cell: (u) => <span style={{ fontWeight: 500 }}>{u.email}</span> },
+    { key: 'plan', header: 'Plan', cell: (u) => <Badge tone={u.plan === 'free' ? 'neutral' : 'info'}>{u.plan}</Badge> },
+    { key: 'used', header: 'Usado', align: 'right', cell: (u) => <strong>{u.used.toLocaleString('es')}</strong> },
+    { key: 'limit', header: 'Límite', align: 'right', hideOnMobile: true, cell: (u) => <span className="ui-text-muted">{u.limit === -1 ? '∞' : u.limit.toLocaleString('es')}</span> },
+    { key: 'pct', header: 'Progreso', width: 180, cell: (u) => <ProgressBar percent={u.percent} /> },
+  ];
+
+  const packColumns: Column<PackRow>[] = [
+    { key: 'email', header: 'Usuario', cell: (p) => p.email },
+    { key: 'pack', header: 'Pack', cell: (p) => <span style={{ fontWeight: 600 }}>{p.label}</span> },
+    {
+      key: 'uso', header: 'Uso', width: 170,
+      cell: (p) => <ProgressBar percent={p.conversations ? (p.used / p.conversations) * 100 : 0} label={`${p.used}/${p.conversations}`} />,
+    },
+    { key: 'estado', header: 'Estado', cell: (p) => <Badge tone={p.status === 'active' ? 'good' : p.status === 'exhausted' ? 'bad' : 'neutral'}>{PACK_STATUS[p.status] ?? p.status}</Badge> },
+    { key: 'precio', header: 'Precio', align: 'right', cell: (p) => <strong>${p.price}</strong> },
+    { key: 'compra', header: 'Comprado', hideOnMobile: true, cell: (p) => <span className="ui-text-muted">{p.purchasedAt ? new Date(p.purchasedAt).toLocaleDateString('es') : '—'}</span> },
+    { key: 'vence', header: 'Vence', hideOnMobile: true, cell: (p) => <span className="ui-text-muted">{new Date(p.expiresAt).toLocaleDateString('es')}</span> },
+  ];
+
+  const subColumns: Column<WidgetAnalyticsSupervision['inventory'][number]>[] = [
+    { key: 'name', header: 'Sub-agente', cell: (s) => <span style={{ fontWeight: 600 }}>{s.name}</span> },
+    { key: 'padre', header: 'Padre', hideOnMobile: true, cell: (s) => <span className="ui-text-muted">{s.parentName ?? '—'}</span> },
+    { key: 'user', header: 'Usuario', cell: (s) => s.userEmail },
+    { key: 'estado', header: 'Estado', cell: (s) => <StatusPill status={s.status} /> },
+    { key: 'sync', header: 'Sync hub', hideOnMobile: true, cell: (s) => <span className="ui-mono">{s.syncStatus}</span> },
+    { key: 'upd', header: 'Actualizado', hideOnMobile: true, cell: (s) => <span className="ui-text-muted">{s.updatedAt ? new Date(s.updatedAt).toLocaleString('es') : '—'}</span> },
+  ];
+
   return (
-    <div style={{ padding: '32px', maxWidth: '1100px' }}>
-      <h1 style={{ fontSize: '22px', fontWeight: 800, marginBottom: '4px' }}>Panel Admin</h1>
-      <p style={{ color: 'var(--muted-foreground)', fontSize: '13px', marginBottom: '32px' }}>
-        Resumen general · Mes actual: {new Date().toISOString().slice(0, 7)}
-      </p>
+    <div>
+      <PageHeader
+        icon={<LayoutDashboard size={22} />}
+        title="Resumen"
+        subtitle={`Estado del negocio y de la plataforma · ${new Date().toLocaleDateString('es', { month: 'long', year: 'numeric' })}`}
+        actions={
+          sysStatus ? (
+            <Badge tone={sysStatus.status === 'operational' ? 'good' : sysStatus.status === 'degraded' ? 'warn' : 'bad'}>
+              {sysStatus.status === 'operational' ? 'Todo operativo' : sysStatus.status === 'degraded' ? 'Servicio degradado' : 'Servicio caído'}
+            </Badge>
+          ) : null
+        }
+      />
 
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '16px 18px', marginBottom: '24px' }}>
-        <p style={{ margin: 0, fontSize: '14px', fontWeight: 700 }}>Recordatorios de vencimiento</p>
-        <p style={{ margin: '4px 0 12px', color: 'var(--muted-foreground)', fontSize: '12px' }}>
-          Ejecuta notificaciones de trial/renovacion para 15, 7, 3, 1 y 0 dias.
-        </p>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
-          <select
-            value={reminderKinds.length === 2 ? 'both' : reminderKinds[0]}
-            onChange={(e) => {
-              const v = e.target.value;
-              if (v === 'both') setReminderKinds(['trial', 'renewal']);
-              else if (v === 'trial' || v === 'renewal') setReminderKinds([v]);
-            }}
-            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px', background: 'var(--muted)', color: 'var(--foreground)' }}
-          >
-            <option value="both">Tipos: trial + renovacion</option>
-            <option value="trial">Tipos: solo trial</option>
-            <option value="renewal">Tipos: solo renovacion</option>
-          </select>
-          <select
-            value={reminderPlans.length === 5 ? 'all' : reminderPlans[0]}
-            onChange={(e) => {
-              const v = e.target.value as 'all' | 'free' | 'solo' | 'team' | 'plus' | 'business' | 'enterprise';
-              if (v === 'all') setReminderPlans(['free', 'solo', 'team', 'plus', 'business', 'enterprise']);
-              else setReminderPlans([v]);
-            }}
-            style={{ padding: '7px 10px', borderRadius: '8px', border: '1px solid var(--border)', fontSize: '12px', background: 'var(--muted)', color: 'var(--foreground)' }}
-          >
-            <option value="all">Planes: todos</option>
-            <option value="free">Plan: free</option>
-            <option value="starter">Plan: starter</option>
-            <option value="growth">Plan: growth</option>
-            <option value="business">Plan: business</option>
-            <option value="enterprise">Plan: enterprise</option>
-          </select>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--muted-foreground)' }}>
-            Lote
-            <input
-              type="number"
-              min={1}
-              max={5000}
-              value={reminderLimit}
-              onChange={(e) => setReminderLimit(Math.max(1, Math.min(5000, Number(e.target.value) || 1)))}
-              style={{ width: '84px', padding: '6px 8px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--muted)', color: 'var(--foreground)', fontSize: '12px' }}
-            />
-          </label>
-        </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            onClick={() => runReminders(true)}
-            disabled={sendingReminders}
-            style={{
-              padding: '7px 12px',
-              borderRadius: '9px',
-              border: '1px solid var(--border)',
-              background: 'var(--muted)',
-              color: 'var(--foreground)',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: sendingReminders ? 'not-allowed' : 'pointer',
-              opacity: sendingReminders ? 0.7 : 1,
-            }}
-          >
-            Probar (dry-run)
-          </button>
-          <button
-            onClick={() => runReminders(false)}
-            disabled={sendingReminders}
-            style={{
-              padding: '7px 12px',
-              borderRadius: '9px',
-              border: `1px solid ${BRAND.primary}`,
-              background: BRAND.primary,
-              color: '#fff',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: sendingReminders ? 'not-allowed' : 'pointer',
-              opacity: sendingReminders ? 0.7 : 1,
-            }}
-          >
-            Enviar recordatorios ahora
-          </button>
-        </div>
-        {reminderResult && (
-          <div style={{ marginTop: '12px', borderTop: '1px solid var(--border)', paddingTop: '10px', fontSize: '12px' }}>
-            {!reminderResult.ok ? (
-              <p style={{ margin: 0, color: '#ef4444', fontWeight: 700 }}>
-                {reminderResult.error || 'No se pudo ejecutar la accion.'}
-              </p>
-            ) : (
-              <>
-                <p style={{ margin: 0, fontWeight: 700 }}>
-                  {reminderResult.dryRun ? 'Simulacion lista' : 'Envio completado'} · revisadas {reminderResult.checkedSubscriptions} suscripciones
-                </p>
-                <p style={{ margin: '4px 0 0', color: 'var(--muted-foreground)' }}>
-                  Detectadas: {reminderResult.remindersFound} · Enviadas: {reminderResult.remindersSent}
-                </p>
-                {reminderResult.filters && (
-                  <p style={{ margin: '4px 0 0', color: 'var(--muted-foreground)' }}>
-                    Filtros → tipos: {reminderResult.filters.kinds.join(', ')} · planes: {reminderResult.filters.plans.join(', ')} · lote: {reminderResult.filters.limit}
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* ── System Status ── */}
-      <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden', marginBottom: '24px' }}>
-        <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <Activity size={15} style={{ color: '#6366f1' }} />
-          <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Estado de infraestructura</p>
-          {sysStatus && (
-            <span style={{
-              marginLeft: 'auto', fontSize: '11px', fontWeight: 700, padding: '3px 10px', borderRadius: '999px',
-              background: sysStatus.status === 'operational' ? 'rgba(34,197,94,0.1)' : sysStatus.status === 'degraded' ? 'rgba(245,158,11,0.1)' : 'rgba(239,68,68,0.1)',
-              color: SVC_STATUS_COLOR[sysStatus.status],
-              border: `1px solid ${SVC_STATUS_COLOR[sysStatus.status]}40`,
-            }}>
-              {sysStatus.status === 'operational' ? 'Todo operativo' : sysStatus.status === 'degraded' ? 'Degradado' : 'Caído'}
-            </span>
-          )}
-        </div>
-        <div style={{ padding: '16px 20px' }}>
-          {!sysStatus ? (
-            <p style={{ margin: 0, fontSize: '13px', color: 'var(--muted-foreground)' }}>Verificando servicios...</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '10px' }}>
-              {sysStatus.services.map((svc) => {
-                const Icon = SVC_ICON[svc.name] ?? Activity;
-                return (
-                  <div key={svc.name} style={{
-                    borderRadius: '10px', padding: '12px 14px',
-                    background: `${SVC_STATUS_COLOR[svc.status]}08`,
-                    border: `1px solid ${SVC_STATUS_COLOR[svc.status]}30`,
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
-                      <Icon size={13} style={{ color: SVC_STATUS_COLOR[svc.status] }} />
-                      <div style={{ width: 7, height: 7, borderRadius: '50%', background: SVC_STATUS_COLOR[svc.status], boxShadow: svc.status === 'operational' ? `0 0 5px ${SVC_STATUS_COLOR[svc.status]}` : undefined }} />
-                    </div>
-                    <p style={{ fontSize: '12px', fontWeight: 700, margin: '0 0 2px' }}>{svc.name}</p>
-                    <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: 0 }}>
-                      {svc.latencyMs != null ? `${svc.latencyMs} ms` : svc.message ?? '—'}
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {sysStatus && (
-            <p style={{ margin: '10px 0 0', fontSize: '10px', color: 'var(--muted-foreground)' }}>
-              Última verificación: {new Date(sysStatus.timestamp).toLocaleString('es')}
-            </p>
-          )}
-        </div>
-      </div>
-
-      {!stats ? spin : (
+      {!stats ? (
+        <div className="ui-table__state">Cargando cifras…</div>
+      ) : (
         <>
-          {/* ── Metric cards ── */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '14px', marginBottom: '40px' }}>
-            {metricCards.map((c) => (
-              <div key={c.label} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '18px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                  <span style={{ fontSize: '11px', color: 'var(--muted-foreground)', fontWeight: 600 }}>{c.label}</span>
-                  <c.icon size={15} style={{ color: c.color }} />
-                </div>
-                <p style={{ fontSize: '26px', fontWeight: 800, color: c.color, margin: 0 }}>{c.value}</p>
-              </div>
-            ))}
-          </div>
+          <StatGrid>
+            <StatCard label="MRR estimado" value={`$${stats.mrr}`} icon={<TrendingUp size={16} />} tone="brand" />
+            <StatCard label="Suscripciones activas" value={stats.active} icon={<CheckCircle size={16} />} tone="good" />
+            <StatCard label="En prueba" value={stats.trialing} icon={<Clock size={16} />} tone={stats.trialing ? 'warn' : 'neutral'} />
+            <StatCard label="Canceladas" value={stats.canceled} icon={<XCircle size={16} />} tone={stats.canceled ? 'bad' : 'neutral'} />
+            <StatCard label="Usuarios" value={stats.totalUsers} icon={<Users size={16} />} />
+            <StatCard label="Widgets" value={stats.totalWidgets} icon={<Boxes size={16} />} />
+            <StatCard label="Conversaciones del mes" value={stats.requestsThisMonth.toLocaleString('es')} icon={<Activity size={16} />} />
+            <StatCard label="Sobre el límite" value={stats.usersOverQuota} icon={<Ban size={16} />} tone={stats.usersOverQuota ? 'bad' : 'neutral'} />
+            <StatCard label="Al 80 % o más" value={stats.usersNearQuota} icon={<AlertTriangle size={16} />} tone={stats.usersNearQuota ? 'warn' : 'neutral'} />
+          </StatGrid>
 
-          {/* ── Supervisión sub-agentes (inventario landing) ── */}
-          {widgetAnalytics?.supervision && (
-            <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden', marginBottom: '32px' }}>
-              <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <LayoutDashboard size={20} style={{ color: '#6366f1' }} />
-                  <div>
-                    <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Supervisión operativa · sub-agentes</p>
-                    <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '4px 0 0', maxWidth: '640px' }}>
-                      Inventario en BotIvA (landing). Trazas por fase (router/worker), tools y <code style={{ fontSize: '10px' }}>traceId</code> están en AgentFlowhub → Granja → pestaña Supervisión.
-                    </p>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', fontSize: '12px' }}>
-                  <span><strong style={{ color: '#0d9488' }}>{widgetAnalytics.supervision.subAgentsActive}</strong> activos / {widgetAnalytics.supervision.subAgentsTotal} total</span>
-                  <span style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                    <Link href="/admin/sub-agents" style={{ color: '#6366f1', fontWeight: 700, textDecoration: 'none' }}>
-                      Panel sub-agentes →
-                    </Link>
-                    {hubUiBase ? (
-                      <a
-                        href={`${hubUiBase}/agents/farm`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: '#0d9488', fontWeight: 700, textDecoration: 'none' }}
-                      >
-                        Granja en Hub ↗
-                      </a>
-                    ) : null}
-                  </span>
-                </div>
-              </div>
-              {widgetAnalytics.supervision.inventory.length === 0 ? (
-                <p style={{ padding: '24px 20px', color: 'var(--muted-foreground)', fontSize: '13px', margin: 0 }}>
-                  Aún no hay sub-agentes registrados en la base de datos de la landing.
-                </p>
-              ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                    <thead>
-                      <tr style={{ background: 'var(--muted)' }}>
-                        {['Sub-agente', 'Padre', 'Usuario', 'Estado', 'Sync hub', 'Actualizado'].map((h) => (
-                          <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {widgetAnalytics.supervision.inventory.map((s, i) => (
-                        <tr key={s.id} style={{ borderTop: '1px solid var(--border)', background: i % 2 === 0 ? 'transparent' : 'var(--muted)' }}>
-                          <td style={{ padding: '10px 16px', fontWeight: 600 }}>{s.name}</td>
-                          <td style={{ padding: '10px 16px', color: 'var(--muted-foreground)' }}>{s.parentName ?? '—'}</td>
-                          <td style={{ padding: '10px 16px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.userEmail}</td>
-                          <td style={{ padding: '10px 16px' }}>
-                            <span style={{ padding: '2px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '10px', background: s.status === 'active' ? '#22c55e22' : '#64748b22', color: s.status === 'active' ? '#22c55e' : '#64748b' }}>
-                              {s.status}
-                            </span>
-                          </td>
-                          <td style={{ padding: '10px 16px', fontFamily: 'var(--font-mono)', fontSize: '10px' }}>{s.syncStatus}</td>
-                          <td style={{ padding: '10px 16px', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
-                            {s.updatedAt ? new Date(s.updatedAt).toLocaleString('es') : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ── Capacity overview ── */}
           {stats.totalCapacity > 0 && (
-            <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '20px', marginBottom: '32px' }}>
-              <p style={{ fontSize: '13px', fontWeight: 700, marginBottom: '10px' }}>
-                Capacidad total del mes
-              </p>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <div style={{ flex: 1, height: '8px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
-                  <div style={{
-                    height: '100%',
-                    width: `${Math.min(Math.round((stats.requestsThisMonth / stats.totalCapacity) * 100), 100)}%`,
-                    background: `linear-gradient(90deg,${BRAND.primary},${BRAND.warm})`,
-                    borderRadius: '999px',
-                  }} />
-                </div>
-                <span style={{ fontSize: '12px', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                  {stats.requestsThisMonth.toLocaleString('es')} / {stats.totalCapacity.toLocaleString('es')} conv
-                  {' '}({Math.round((stats.requestsThisMonth / stats.totalCapacity) * 100)}%)
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* ── Quota per user ── */}
-          <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden', marginBottom: '32px' }}>
-            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-              <div>
-                <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Control de cuotas — top 50 usuarios</p>
-                <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '2px 0 0' }}>Ordenado por conversaciones usadas este mes</p>
-              </div>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                {([['all', 'Todos'], ['over', '🔴 Sobre límite'], ['near', '🟡 Al 80%+']] as const).map(([f, l]) => (
-                  <button
-                    key={f}
-                    onClick={() => setQuotaFilter(f)}
-                    style={{
-                      padding: '5px 12px', borderRadius: '8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
-                      border: '1px solid var(--border)',
-                      background: quotaFilter === f ? BRAND.primary : 'var(--muted)',
-                      color: quotaFilter === f ? '#fff' : 'var(--foreground)',
-                    }}
-                  >{l}</button>
-                ))}
-              </div>
-            </div>
-
-            {filteredUsers.length === 0 ? (
-              <p style={{ padding: '24px 20px', color: 'var(--muted-foreground)', fontSize: '13px' }}>
-                No hay usuarios en esta categoría este mes.
-              </p>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                  <thead>
-                    <tr style={{ background: 'var(--muted)' }}>
-                      {['Email', 'Plan', 'Usado', 'Límite', 'Progreso'].map((h) => (
-                        <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.map((u, i) => (
-                      <tr key={u.userId} style={{ borderTop: '1px solid var(--border)', background: i % 2 === 0 ? 'transparent' : 'var(--muted)' }}>
-                        <td style={{ padding: '10px 16px', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {u.percent >= 100 && <span style={{ marginRight: '5px' }}>🔴</span>}
-                          {u.percent >= 80 && u.percent < 100 && <span style={{ marginRight: '5px' }}>🟡</span>}
-                          {u.email}
-                        </td>
-                        <td style={{ padding: '10px 16px' }}>
-                          <span style={{ padding: '2px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '10px', background: `${PLAN_COLOR[u.plan]}22`, color: PLAN_COLOR[u.plan] }}>
-                            {u.plan}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 16px', fontWeight: 700 }}>{u.used.toLocaleString('es')}</td>
-                        <td style={{ padding: '10px 16px', color: 'var(--muted-foreground)' }}>
-                          {u.limit === -1 ? '∞' : u.limit.toLocaleString('es')}
-                        </td>
-                        <td style={{ padding: '10px 16px', minWidth: '160px' }}>
-                          <QuotaBar percent={u.percent} />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* ── Conversation packs sold ── */}
-          {packs && (
-            <>
-              {/* Pack summary cards */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '14px', marginBottom: '20px' }}>
-                {[
-                  { label: 'Packs vendidos',      value: packs.totalPacks,                                  icon: ShoppingBag, color: '#a855f7' },
-                  { label: 'Ingresos por packs',  value: `$${packs.totalRevenue}`,                          icon: TrendingUp,  color: '#22c55e' },
-                  { label: 'Conv. vendidas',       value: packs.totalConversationsSold.toLocaleString('es'), icon: Activity,    color: BRAND.cool },
-                ].map((c) => (
-                  <div key={c.label} style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', padding: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '10px' }}>
-                      <span style={{ fontSize: '11px', color: 'var(--muted-foreground)', fontWeight: 600 }}>{c.label}</span>
-                      <c.icon size={15} style={{ color: c.color }} />
-                    </div>
-                    <p style={{ fontSize: '26px', fontWeight: 800, color: c.color, margin: 0 }}>{c.value}</p>
-                  </div>
-                ))}
-              </div>
-
-              {/* Packs table */}
-              <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '14px', overflow: 'hidden' }}>
-                <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px' }}>
-                  <div>
-                    <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Packs de conversaciones vendidos</p>
-                    <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: '2px 0 0' }}>Últimos 200 · más recientes primero</p>
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {([['all', 'Todos'], ['active', '🟢 Activos'], ['exhausted', '🔴 Agotados'], ['expired', '⚫ Vencidos']] as const).map(([f, l]) => (
-                      <button
-                        key={f}
-                        onClick={() => setPackFilter(f)}
-                        style={{
-                          padding: '5px 12px', borderRadius: '8px', fontSize: '11px', fontWeight: 600, cursor: 'pointer',
-                          border: '1px solid var(--border)',
-                          background: packFilter === f ? '#a855f7' : 'var(--muted)',
-                          color: packFilter === f ? '#fff' : 'var(--foreground)',
-                        }}
-                      >{l}</button>
-                    ))}
-                  </div>
-                </div>
-
-                {packs.packs.filter((p) => packFilter === 'all' || p.status === packFilter).length === 0 ? (
-                  <p style={{ padding: '24px 20px', color: 'var(--muted-foreground)', fontSize: '13px' }}>
-                    No hay packs en esta categoría.
-                  </p>
-                ) : (
-                  <div style={{ overflowX: 'auto' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
-                      <thead>
-                        <tr style={{ background: 'var(--muted)' }}>
-                          {['Usuario', 'Pack', 'Conv.', 'Usado', 'Estado', 'Precio', 'Comprado', 'Vence'].map((h) => (
-                            <th key={h} style={{ padding: '10px 16px', textAlign: 'left', fontWeight: 600, color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {packs.packs
-                          .filter((p) => packFilter === 'all' || p.status === packFilter)
-                          .map((p, i) => (
-                            <tr key={p.id} style={{ borderTop: '1px solid var(--border)', background: i % 2 === 0 ? 'transparent' : 'var(--muted)' }}>
-                              <td style={{ padding: '10px 16px', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                {p.email}
-                              </td>
-                              <td style={{ padding: '10px 16px', whiteSpace: 'nowrap', fontWeight: 600 }}>{p.label}</td>
-                              <td style={{ padding: '10px 16px', fontWeight: 700 }}>{p.conversations.toLocaleString('es')}</td>
-                              <td style={{ padding: '10px 16px' }}>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: '80px' }}>
-                                  <span>{p.used.toLocaleString('es')} / {p.conversations.toLocaleString('es')}</span>
-                                  <div style={{ height: '4px', borderRadius: '999px', background: 'var(--border)', overflow: 'hidden' }}>
-                                    <div style={{
-                                      height: '100%',
-                                      width: `${Math.min(Math.round((p.used / p.conversations) * 100), 100)}%`,
-                                      background: STATUS_COLOR[p.status] || '#64748b',
-                                      borderRadius: '999px',
-                                    }} />
-                                  </div>
-                                </div>
-                              </td>
-                              <td style={{ padding: '10px 16px' }}>
-                                <span style={{ padding: '2px 8px', borderRadius: '6px', fontWeight: 700, fontSize: '10px', background: `${STATUS_COLOR[p.status] ?? '#64748b'}22`, color: STATUS_COLOR[p.status] ?? '#64748b' }}>
-                                  {p.status}
-                                </span>
-                              </td>
-                              <td style={{ padding: '10px 16px', fontWeight: 700, color: '#22c55e' }}>${p.price}</td>
-                              <td style={{ padding: '10px 16px', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
-                                {p.purchasedAt ? new Date(p.purchasedAt).toLocaleDateString('es') : '—'}
-                              </td>
-                              <td style={{ padding: '10px 16px', color: 'var(--muted-foreground)', whiteSpace: 'nowrap' }}>
-                                {new Date(p.expiresAt).toLocaleDateString('es')}
-                              </td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </div>
-            </>
+            <Card style={{ marginTop: 14 }}>
+              <CardHeader
+                title="Capacidad usada este mes"
+                subtitle={`${stats.requestsThisMonth.toLocaleString('es')} de ${stats.totalCapacity.toLocaleString('es')} conversaciones contratadas`}
+              />
+              <ProgressBar percent={capacityPct} tone="brand" />
+            </Card>
           )}
         </>
       )}
+
+      <section className="ui-section">
+        <div className="ui-section__title">
+          <div>
+            <h2>Infraestructura</h2>
+            {sysStatus && <p>Última verificación: {new Date(sysStatus.timestamp).toLocaleString('es')}</p>}
+          </div>
+        </div>
+        {!sysStatus ? (
+          <p className="ui-text-muted" style={{ fontSize: 13 }}>Verificando servicios…</p>
+        ) : (
+          <div className="ui-svc-grid">
+            {sysStatus.services.map((svc) => {
+              const Icon = SVC_ICON[svc.name] ?? Activity;
+              const c = svcColor(svc.status);
+              return (
+                <div key={svc.name} className="ui-svc" title={svc.message}>
+                  <Icon size={15} style={{ color: c }} />
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="ui-svc__name">{svc.name}</div>
+                    <div className="ui-svc__meta">{svc.latencyMs != null ? `${svc.latencyMs} ms` : svc.message ?? '—'}</div>
+                  </div>
+                  <span className="ui-svc__dot" style={{ background: c, boxShadow: svc.status === 'operational' ? `0 0 6px ${c}` : undefined }} />
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {stats && (
+        <section className="ui-section">
+          <div className="ui-section__title">
+            <div>
+              <h2>Cuotas por usuario</h2>
+              <p>Top 50 por conversaciones usadas este mes</p>
+            </div>
+            <ChipGroup
+              label="Filtrar cuotas"
+              value={quotaFilter}
+              onChange={setQuotaFilter}
+              options={[{ value: 'all', label: 'Todos' }, { value: 'over', label: 'Sobre el límite' }, { value: 'near', label: 'Al 80 %+' }]}
+            />
+          </div>
+          <DataTable columns={quotaColumns} rows={filteredUsers} rowKey={(u) => u.userId} empty="No hay usuarios en esta categoría este mes." />
+        </section>
+      )}
+
+      {packs && (
+        <section className="ui-section">
+          <div className="ui-section__title">
+            <div>
+              <h2>Packs de conversaciones</h2>
+              <p>Últimos 200 · más recientes primero</p>
+            </div>
+            <ChipGroup
+              label="Filtrar packs"
+              value={packFilter}
+              onChange={setPackFilter}
+              options={[{ value: 'all', label: 'Todos' }, { value: 'active', label: 'Activos' }, { value: 'exhausted', label: 'Agotados' }, { value: 'expired', label: 'Vencidos' }]}
+            />
+          </div>
+          <StatGrid>
+            <StatCard label="Packs vendidos" value={packs.totalPacks} icon={<ShoppingBag size={16} />} />
+            <StatCard label="Ingresos por packs" value={`$${packs.totalRevenue}`} icon={<TrendingUp size={16} />} tone="good" />
+            <StatCard label="Conversaciones vendidas" value={packs.totalConversationsSold.toLocaleString('es')} icon={<Activity size={16} />} />
+          </StatGrid>
+          <div style={{ height: 12 }} />
+          <DataTable columns={packColumns} rows={shownPacks} rowKey={(p) => p.id} empty="No hay packs en esta categoría." />
+        </section>
+      )}
+
+      {widgetAnalytics?.supervision && (
+        <section className="ui-section">
+          <div className="ui-section__title">
+            <div>
+              <h2>Sub-agentes</h2>
+              <p>{widgetAnalytics.supervision.subAgentsActive} activos de {widgetAnalytics.supervision.subAgentsTotal}. Trazas y tools en AgentFlowhub → Granja → Supervisión.</p>
+            </div>
+            <div className="ui-row">
+              <Link href="/admin/sub-agents" className="ui-btn ui-btn--secondary ui-btn--sm">Panel sub-agentes</Link>
+              {hubUiBase ? (
+                <a href={`${hubUiBase}/agents/farm`} target="_blank" rel="noopener noreferrer" className="ui-btn ui-btn--ghost ui-btn--sm">Granja en Hub ↗</a>
+              ) : null}
+            </div>
+          </div>
+          <DataTable
+            columns={subColumns}
+            rows={widgetAnalytics.supervision.inventory}
+            rowKey={(s) => s.id}
+            empty="Aún no hay sub-agentes registrados."
+          />
+        </section>
+      )}
+
+      <section className="ui-section">
+        <Disclosure title="Recordatorios de vencimiento" subtitle="Avisos de fin de prueba y renovación a 15, 7, 3, 1 y 0 días. Herramienta manual: prueba primero en simulación.">
+          <Toolbar>
+            <Field label="Tipo">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={reminderKinds.length === 2 ? 'both' : reminderKinds[0]}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === 'both') setReminderKinds(['trial', 'renewal']);
+                    else if (v === 'trial' || v === 'renewal') setReminderKinds([v]);
+                  }}
+                >
+                  <option value="both">Prueba + renovación</option>
+                  <option value="trial">Solo fin de prueba</option>
+                  <option value="renewal">Solo renovación</option>
+                </Select>
+              )}
+            </Field>
+            <Field label="Planes">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={reminderPlans.length === ALL_PLANS.length ? 'all' : reminderPlans[0]}
+                  onChange={(e) => {
+                    const v = e.target.value as 'all' | (typeof ALL_PLANS)[number];
+                    setReminderPlans(v === 'all' ? [...ALL_PLANS] : [v]);
+                  }}
+                >
+                  <option value="all">Todos</option>
+                  {ALL_PLANS.map((p) => <option key={p} value={p}>{p.charAt(0).toUpperCase() + p.slice(1)}</option>)}
+                </Select>
+              )}
+            </Field>
+            <Field label="Lote">
+              {(id) => (
+                <Input
+                  id={id} type="number" min={1} max={5000} value={reminderLimit} style={{ width: 96 }}
+                  onChange={(e) => setReminderLimit(Math.max(1, Math.min(5000, Number(e.target.value) || 1)))}
+                />
+              )}
+            </Field>
+            <Button onClick={() => runReminders(true)} loading={sendingReminders}>Simular</Button>
+            <Button variant="primary" onClick={() => runReminders(false)} disabled={sendingReminders}>Enviar ahora</Button>
+          </Toolbar>
+          {reminderResult && (
+            reminderResult.ok ? (
+              <Callout tone="good">
+                <strong>{reminderResult.dryRun ? 'Simulación lista' : 'Envío completado'}</strong> · revisadas {reminderResult.checkedSubscriptions} suscripciones · detectadas {reminderResult.remindersFound} · enviadas {reminderResult.remindersSent}
+              </Callout>
+            ) : (
+              <Callout tone="warn">{reminderResult.error || 'No se pudo ejecutar la acción.'}</Callout>
+            )
+          )}
+        </Disclosure>
+      </section>
     </div>
   );
 }
