@@ -1,10 +1,13 @@
 'use client';
 
 import { Canvas, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Grid, Stars, GizmoHelper, GizmoViewport } from '@react-three/drei';
+import { OrbitControls, Grid, Stars, GizmoHelper, GizmoViewport, Html } from '@react-three/drei';
+import { aggregateByDocument, neighborsWithin, shortLabel } from '@/lib/embedding-graph';
 import * as THREE from 'three';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { RefreshCw } from '@/components/ui/icons';
+import { Maximize2, Minimize2, RefreshCw } from '@/components/ui/icons';
+import { Button, Chip, ChipGroup, Field, Input, Select, Toolbar } from '@/components/ui/atoms';
+import { EmbeddingDetailPanel } from './embedding-detail-panel';
 import {
   EMBEDDING_VIZ_DEFAULT_LIMIT,
   EMBEDDING_VIZ_LIMITS,
@@ -24,6 +27,8 @@ export type VizPoint = {
   type: string;
   label: string;
   sourceFile?: string;
+  /** Fragmentos que representa (vista por documento). */
+  weight?: number;
 };
 
 type VizPayload = {
@@ -128,6 +133,7 @@ function InstancedTypeCloud({
   typeKey,
   degree,
   glow,
+  dimmed,
   onHover,
   onPick,
 }: {
@@ -137,6 +143,8 @@ function InstancedTypeCloud({
   typeKey: string;
   degree: Uint16Array;
   glow: boolean;
+  /** Hay un punto activo: el resto se atenúa (como el grafo de Obsidian). */
+  dimmed: boolean;
   onHover: (p: VizPoint | null) => void;
   onPick: (idx: number) => void;
 }) {
@@ -179,6 +187,14 @@ function InstancedTypeCloud({
     };
   }, [mat, glowMat]);
 
+  useEffect(() => {
+    mat.transparent = dimmed;
+    mat.opacity = dimmed ? 0.16 : 1;
+    mat.depthWrite = !dimmed;
+    mat.needsUpdate = true;
+    glowMat.opacity = dimmed ? 0.02 : 0.07;
+  }, [dimmed, mat, glowMat]);
+
   useLayoutEffect(() => {
     const mesh = meshRef.current;
     if (!mesh || n === 0) return;
@@ -186,7 +202,8 @@ function InstancedTypeCloud({
     for (let i = 0; i < n; i++) {
       const L = items[i]!;
       // Más conexiones → punto más grande (los "hubs" del conocimiento destacan).
-      const r = baseRadius * nodeScale(degree[L.idx] ?? 0);
+      const w = L.point.weight ?? 1;
+      const r = baseRadius * nodeScale(degree[L.idx] ?? 0) * (w > 1 ? Math.min(3.2, 1 + Math.sqrt(w - 1) * 0.35) : 1);
       dummy.position.set(L.x, L.y, L.z);
       dummy.scale.setScalar(r);
       dummy.updateMatrix();
@@ -323,6 +340,9 @@ type SceneProps = {
   showEdges: boolean;
   glow: boolean;
   selectedIdx: number | null;
+  hoverIdx: number | null;
+  /** Vecindario aislado (solo estos índices se dibujan); null = todos. */
+  focusSet: ReadonlySet<number> | null;
   hitIdx: number[];
   onPick: (idx: number | null) => void;
   autoRotate: boolean;
@@ -337,9 +357,12 @@ function MultiTypeScatter({
   showEdges,
   glow,
   selectedIdx,
+  hoverIdx,
+  focusSet,
   hitIdx,
   onPick,
 }: Omit<SceneProps, 'autoRotate'>) {
+  const activeIdx = hoverIdx ?? selectedIdx;
   const laidOut = useMemo(() => layoutAllPoints(points), [points]);
   const degree = useMemo(() => {
     const d = new Uint16Array(points.length);
@@ -349,24 +372,29 @@ function MultiTypeScatter({
   const visible = useCallback(
     (idx: number) => {
       const p = points[idx];
-      return !!p && isTypeVisible(selectedTypes, typeKeyForPoint(p));
+      return !!p && isTypeVisible(selectedTypes, typeKeyForPoint(p)) && (!focusSet || focusSet.has(idx));
     },
-    [points, selectedTypes],
+    [points, selectedTypes, focusSet],
   );
   const highlight = useMemo(() => {
     const h = new Set<number>(hitIdx);
-    if (selectedIdx != null) h.add(selectedIdx);
+    if (activeIdx != null) h.add(activeIdx);
     return h;
-  }, [hitIdx, selectedIdx]);
+  }, [hitIdx, activeIdx]);
   const neighborItems = useMemo(() => {
-    if (selectedIdx == null) return [] as LaidOut[];
+    if (activeIdx == null) return [] as LaidOut[];
     const out: LaidOut[] = [];
     for (const [a, b] of edges) {
-      if (a === selectedIdx && laidOut[b]) out.push(laidOut[b]!);
-      else if (b === selectedIdx && laidOut[a]) out.push(laidOut[a]!);
+      if (a === activeIdx && laidOut[b] && visible(b)) out.push(laidOut[b]!);
+      else if (b === activeIdx && laidOut[a] && visible(a)) out.push(laidOut[a]!);
     }
     return out;
-  }, [edges, selectedIdx, laidOut]);
+  }, [edges, activeIdx, laidOut, visible]);
+  // Nombres solo del punto activo y sus vecinos: se lee el grupo sin saturar la pantalla.
+  const labelItems = useMemo(() => {
+    if (activeIdx == null || !laidOut[activeIdx]) return [] as LaidOut[];
+    return [laidOut[activeIdx]!, ...neighborItems].slice(0, 14);
+  }, [activeIdx, laidOut, neighborItems]);
   const hitItems = useMemo(() => hitIdx.map((i) => laidOut[i]).filter(Boolean) as LaidOut[], [hitIdx, laidOut]);
   // Punto de la pregunta: centro de sus resultados; se une a cada uno con una línea.
   const queryGeo = useMemo(() => {
@@ -378,7 +406,10 @@ function MultiTypeScatter({
     g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
     return { g, c };
   }, [hitItems]);
-  const groups = useMemo(() => groupByType(laidOut), [laidOut]);
+  const groups = useMemo(
+    () => groupByType(focusSet ? laidOut.filter((L) => focusSet.has(L.idx)) : laidOut),
+    [laidOut, focusSet],
+  );
   const segments = sphereSegmentsFor(points.length);
   const geometry = useMemo(() => new THREE.SphereGeometry(1, segments, segments), [segments]);
   const baseR = sphereBaseRadius(points.length) * pointSize;
@@ -401,14 +432,28 @@ function MultiTypeScatter({
           typeKey={typeKey}
           degree={degree}
           glow={glow}
+          dimmed={activeIdx != null}
           onHover={onHover}
           onPick={onPick}
         />
       ))}
       {showEdges && edges.length > 0 && <EdgeLines laidOut={laidOut} edges={edges} visible={visible} highlight={highlight} />}
       <HighlightCloud items={neighborItems} radius={baseR * 2.2} color="#ffb347" />
+      {labelItems.map((L, i) => (
+        <Html key={L.idx} position={[L.x, L.y, L.z]} style={{ pointerEvents: 'none' }} zIndexRange={[20, 0]}>
+          <div
+            style={{
+              transform: 'translate(10px, -50%)', whiteSpace: 'nowrap', fontSize: i === 0 ? 12 : 11,
+              fontWeight: i === 0 ? 700 : 500, color: i === 0 ? '#fff' : '#fde2b8',
+              textShadow: '0 1px 3px #000, 0 0 8px #000',
+            }}
+          >
+            {shortLabel(L.point)}
+          </div>
+        </Html>
+      ))}
       <HighlightCloud items={hitItems} radius={baseR * 2.6} color="#ffd27a" />
-      <HighlightCloud items={selectedIdx != null && laidOut[selectedIdx] ? [laidOut[selectedIdx]!] : []} radius={baseR * 4} color="#ffffff" />
+      <HighlightCloud items={activeIdx != null && laidOut[activeIdx] ? [laidOut[activeIdx]!] : []} radius={baseR * 4} color="#ffffff" />
       {queryGeo && (
         <>
           <lineSegments geometry={queryGeo.g} raycast={() => null}>
@@ -497,23 +542,9 @@ function typeCounts(points: VizPoint[]): Record<string, number> {
   return m;
 }
 
-function legendChipStyle(active: boolean): React.CSSProperties {
-  return {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '6px',
-    padding: '4px 10px',
-    borderRadius: '999px',
-    border: `1px solid ${active ? '#6366f1' : 'var(--border)'}`,
-    background: active ? 'rgba(99,102,241,0.16)' : 'transparent',
-    color: active ? 'var(--foreground)' : 'var(--muted-foreground)',
-    fontSize: '12px',
-    cursor: 'pointer',
-  };
-}
 
 export default function AdminEmbeddingViz3D() {
-  const [points, setPoints] = useState<VizPoint[]>([]);
+  const [rawPoints, setPoints] = useState<VizPoint[]>([]);
   const [dim, setDim] = useState<number | null>(null);
   const [count, setCount] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
@@ -522,12 +553,31 @@ export default function AdminEmbeddingViz3D() {
   const [limit, setLimit] = useState<number>(EMBEDDING_VIZ_DEFAULT_LIMIT);
   const [explained, setExplained] = useState<string | null>(null);
   const [agentId, setAgentId] = useState('');
+  const [userId, setUserId] = useState('');
+  const [users, setUsers] = useState<{ userId: string; email: string; name: string; agents: { name: string; hubId: string }[] }[]>([]);
+  useEffect(() => {
+    fetch('/api/admin/embedding-viz?users=1')
+      .then((r) => r.json())
+      .then((j: { users?: typeof users }) => setUsers(Array.isArray(j.users) ? j.users : []))
+      .catch(() => {});
+  }, []);
+  const userAgents = users.find((u) => u.userId === userId)?.agents ?? [];
   const [type, setType] = useState<string>('');
   const [pointSize, setPointSize] = useState(0.9);
   const [hover, setHover] = useState<VizPoint | null>(null);
   /** Tipos elegidos en la leyenda; vacío = todos. */
   const [selectedTypes, setSelectedTypes] = useState<Set<string>>(() => new Set());
-  const [edges, setEdges] = useState<[number, number, number][]>([]);
+  const [rawEdges, setEdges] = useState<[number, number, number][]>([]);
+  // Vista: un punto por fragmento, o un nodo por documento (archivo/URL de origen).
+  const [viewMode, setViewMode] = useState<'fragmentos' | 'documentos'>('fragmentos');
+  const docGraph = useMemo(() => aggregateByDocument(rawPoints, rawEdges), [rawPoints, rawEdges]);
+  const points: VizPoint[] = viewMode === 'documentos' ? docGraph.points : rawPoints;
+  const edges = viewMode === 'documentos' ? docGraph.edges : rawEdges;
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  /** Raíz del vecindario aislado ("ver solo su vecindario"). */
+  const [localRoot, setLocalRoot] = useState<number | null>(null);
+  const focusSet = useMemo(() => (localRoot == null ? null : neighborsWithin(edges, localRoot, 2)), [edges, localRoot]);
+  useEffect(() => { setLocalRoot(null); setSelectedIdx(null); setHoverIdx(null); }, [viewMode]);
   const [edgesMaxN, setEdgesMaxN] = useState<number | null>(null);
   const [showEdges, setShowEdges] = useState(true);
   const [glow, setGlow] = useState(true);
@@ -540,13 +590,39 @@ export default function AdminEmbeddingViz3D() {
   const [hits, setHits] = useState<QueryHit[] | null>(null);
   const [searchErr, setSearchErr] = useState<string | null>(null);
 
+  // Pantalla completa: API nativa si existe; si no (Safari iOS), capa fija a toda la ventana.
+  const vizRef = useRef<HTMLDivElement>(null);
+  const [fullscreen, setFullscreen] = useState(false);
+  const toggleFullscreen = useCallback(() => {
+    const el = vizRef.current;
+    if (!el) return;
+    if (fullscreen) {
+      if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+      setFullscreen(false);
+      return;
+    }
+    setFullscreen(true);
+    if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  }, [fullscreen]);
+  useEffect(() => {
+    const onChange = () => { if (!document.fullscreenElement) setFullscreen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFullscreen(false); };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
   const indexByEntry = useMemo(() => {
+    if (viewMode === 'documentos') return docGraph.memberOf;
     const m = new Map<string, number>();
     points.forEach((p, i) => m.set(p.entryId, i));
     return m;
-  }, [points]);
+  }, [points, viewMode, docGraph]);
   const hitIdx = useMemo(
-    () => (hits ?? []).map((h) => indexByEntry.get(h.entryId)).filter((i): i is number => typeof i === 'number'),
+    () => [...new Set((hits ?? []).map((h) => indexByEntry.get(h.entryId)).filter((i): i is number => typeof i === 'number'))],
     [hits, indexByEntry],
   );
   const selectedNeighbors = useMemo(() => {
@@ -568,6 +644,7 @@ export default function AdminEmbeddingViz3D() {
       const p = points[idx];
       if (!p) return;
       setAutoRotate(false);
+      if (p.entryId.startsWith('doc:')) return; // nodo de documento: el panel usa sus datos agregados
       fetch(`/api/admin/embedding-viz?entryId=${encodeURIComponent(p.entryId)}`)
         .then(async (r) => {
           const j = (await r.json()) as { ok?: boolean; entry?: EntryDetail; error?: string };
@@ -587,7 +664,7 @@ export default function AdminEmbeddingViz3D() {
     fetch('/api/admin/embedding-viz', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ q, agentId: agentId.trim() || undefined, type: type || undefined }),
+      body: JSON.stringify({ q, agentId: agentId.trim() || undefined, userId: userId || undefined, type: type || undefined }),
     })
       .then(async (r) => {
         const j = (await r.json()) as { hits?: QueryHit[]; error?: string };
@@ -597,7 +674,7 @@ export default function AdminEmbeddingViz3D() {
       })
       .catch((e: unknown) => { setSearchErr(e instanceof Error ? e.message : 'Error'); setHits(null); })
       .finally(() => setSearching(false));
-  }, [query, agentId, type]);
+  }, [query, agentId, userId, type]);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -605,11 +682,13 @@ export default function AdminEmbeddingViz3D() {
     setMessage(null);
     setHover(null);
     setSelectedIdx(null);
+    setLocalRoot(null);
     setDetail(null);
     setHits(null);
     const q = new URLSearchParams();
     q.set('limit', String(limit));
     if (agentId.trim()) q.set('agentId', agentId.trim());
+    else if (userId) q.set('userId', userId);
     if (type) q.set('type', type);
     fetch(`/api/admin/embedding-viz?${q.toString()}`)
       .then(async (r) => {
@@ -636,7 +715,7 @@ export default function AdminEmbeddingViz3D() {
         setPoints([]);
       })
       .finally(() => setLoading(false));
-  }, [limit, agentId, type]);
+  }, [limit, agentId, userId, type]);
 
   useEffect(() => {
     load();
@@ -655,231 +734,152 @@ export default function AdminEmbeddingViz3D() {
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '12px',
-          alignItems: 'flex-end',
-          marginBottom: '16px',
-        }}
-      >
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-          <span style={{ color: 'var(--muted-foreground)' }}>Límite de puntos</span>
-          <select
-            value={limit}
-            onChange={(e) => setLimit(Number(e.target.value))}
-            style={{
-              padding: '8px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              background: 'var(--background)',
-              color: 'var(--foreground)',
-              minWidth: '120px',
-            }}
-          >
-            {EMBEDDING_VIZ_LIMITS.map((n) => (
-              <option key={n} value={n}>
-                {n.toLocaleString('es')}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', flex: '1 1 180px' }}>
-          <span style={{ color: 'var(--muted-foreground)' }}>Agent ID (opcional)</span>
-          <input
-            value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
-            placeholder="Todos los agentes"
-            style={{
-              padding: '8px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              background: 'var(--background)',
-              color: 'var(--foreground)',
-            }}
-          />
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
-          <span style={{ color: 'var(--muted-foreground)' }}>Tipo metadata</span>
-          <select
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-            style={{
-              padding: '8px 10px',
-              borderRadius: '8px',
-              border: '1px solid var(--border)',
-              background: 'var(--background)',
-              color: 'var(--foreground)',
-              minWidth: '140px',
-            }}
-          >
-            <option value="">Todos</option>
-            {TYPE_OPTIONS.filter(Boolean).map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', minWidth: '140px' }}>
-          <span style={{ color: 'var(--muted-foreground)' }}>Tamaño esferas</span>
-          <input
-            type="range"
-            min={0.35}
-            max={1.45}
-            step={0.03}
-            value={pointSize}
-            onChange={(e) => setPointSize(Number(e.target.value))}
-            style={{ width: '100%' }}
-          />
-        </label>
-        <button
-          type="button"
-          onClick={load}
-          disabled={loading}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 14px',
-            borderRadius: '8px',
-            border: '1px solid var(--border)',
-            background: 'var(--card)',
-            color: 'var(--foreground)',
-            fontSize: '13px',
-            cursor: loading ? 'wait' : 'pointer',
-          }}
-        >
-          <span className={loading ? 'spin' : ''} style={{ display: 'inline-flex' }}>
-            <RefreshCw size={15} />
-          </span>
-          Actualizar
-        </button>
-      </div>
+      <Toolbar>
+        <Field label="Límite de puntos">
+          {(id) => (
+            <Select id={id} value={limit} onChange={(e) => setLimit(Number(e.target.value))} style={{ minWidth: 110 }}>
+              {EMBEDDING_VIZ_LIMITS.map((n) => (
+                <option key={n} value={n}>{n.toLocaleString('es')}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Usuario" grow>
+          {(id) => (
+            <Select id={id} value={userId} onChange={(e) => { setUserId(e.target.value); setAgentId(''); }}>
+              <option value="">Todos los usuarios</option>
+              {users.map((u) => (
+                <option key={u.userId} value={u.userId}>
+                  {u.email}{u.name ? ` · ${u.name}` : ''} ({u.agents.length})
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Agente" grow>
+          {(id) => (
+            <Select id={id} value={agentId} onChange={(e) => setAgentId(e.target.value)} disabled={!userId} title={userId ? '' : 'Elige primero un usuario'}>
+              <option value="">{userId ? 'Todos sus agentes' : 'Todos los agentes'}</option>
+              {userAgents.map((a) => (
+                <option key={a.hubId} value={a.hubId}>{a.name}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Tipo">
+          {(id) => (
+            <Select id={id} value={type} onChange={(e) => setType(e.target.value)} style={{ minWidth: 130 }}>
+              <option value="">Todos</option>
+              {TYPE_OPTIONS.filter(Boolean).map((t) => (
+                <option key={t} value={t}>{TYPE_LABELS[t] ?? t}</option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Tamaño de puntos">
+          {(id) => (
+            <input id={id} type="range" min={0.35} max={1.45} step={0.03} value={pointSize} onChange={(e) => setPointSize(Number(e.target.value))} style={{ width: 130 }} />
+          )}
+        </Field>
+        <Button onClick={load} loading={loading} icon={<RefreshCw size={15} />}>Actualizar</Button>
+      </Toolbar>
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center', marginBottom: '12px' }}>
-        <form
-          onSubmit={(e) => { e.preventDefault(); runSearch(); }}
-          style={{ display: 'flex', gap: '8px', flex: '1 1 320px' }}
-        >
-          <input
+      <Toolbar>
+        <form onSubmit={(e) => { e.preventDefault(); runSearch(); }} style={{ display: 'flex', gap: 8, flex: '1 1 320px' }}>
+          <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Escribe una pregunta: ¿qué fragmentos recuperaría el agente?"
-            style={{ flex: 1, padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', background: 'var(--background)', color: 'var(--foreground)' }}
+            aria-label="Pregunta de prueba"
           />
-          <button type="submit" disabled={searching || !query.trim()} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #f59e0b', background: 'rgba(245,158,11,0.14)', color: 'var(--foreground)', fontSize: '13px', cursor: 'pointer' }}>
+          <Button type="submit" variant="accent" disabled={!query.trim()} loading={searching}>
             {searching ? 'Buscando…' : 'Buscar'}
-          </button>
-          {hits && (
-            <button type="button" onClick={() => { setHits(null); setQuery(''); }} style={{ padding: '8px 10px', borderRadius: '8px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', fontSize: '13px', cursor: 'pointer' }}>
-              Limpiar
-            </button>
-          )}
+          </Button>
+          {hits && <Button variant="ghost" onClick={() => { setHits(null); setQuery(''); }}>Limpiar</Button>}
         </form>
-        {([
-          ['Conexiones', showEdges, setShowEdges],
-          ['Brillo', glow, setGlow],
-          ['Girar', autoRotate, setAutoRotate],
-        ] as const).map(([label, on, set]) => (
-          <button key={label} type="button" aria-pressed={on} onClick={() => set(!on)} style={legendChipStyle(on)}>
-            {label}
-          </button>
-        ))}
-      </div>
-      {searchErr && <p style={{ color: '#f87171', fontSize: '13px', marginBottom: '10px' }}>{searchErr}</p>}
-
-      {err && (
-        <p style={{ color: '#f87171', fontSize: '14px', marginBottom: '12px' }}>{err}</p>
-      )}
-      {!err && message && points.length === 0 && (
-        <p style={{ color: 'var(--muted-foreground)', fontSize: '14px', marginBottom: '12px' }}>{message}</p>
-      )}
+        <ChipGroup
+          label="Vista"
+          value={viewMode}
+          onChange={setViewMode}
+          options={[{ value: 'fragmentos', label: 'Por fragmento' }, { value: 'documentos', label: 'Por documento' }]}
+        />
+        {localRoot != null && <Chip active onClick={() => setLocalRoot(null)}>Vecindario aislado · Ver todo</Chip>}
+        <Chip active={showEdges} onClick={() => setShowEdges(!showEdges)}>Conexiones</Chip>
+        <Chip active={glow} onClick={() => setGlow(!glow)}>Brillo</Chip>
+        <Chip active={autoRotate} onClick={() => setAutoRotate(!autoRotate)}>Girar</Chip>
+      </Toolbar>
+      {searchErr && <p className="ui-field__error" style={{ marginBottom: 10 }}>{searchErr}</p>}
+      {err && <p className="ui-field__error" style={{ fontSize: 13, marginBottom: 12 }}>{err}</p>}
+      {!err && message && points.length === 0 && <p className="ui-page-header__subtitle" style={{ marginBottom: 12 }}>{message}</p>}
       {dim != null && count > 0 && (
-        <p style={{ color: 'var(--muted-foreground)', fontSize: '13px', marginBottom: '10px' }}>
-          {count.toLocaleString('es')} vectores · dimensión original {dim} · PCA 3D
+        <p className="ui-field__hint" style={{ fontSize: 12, marginBottom: 10 }}>
+          {count.toLocaleString('es')} vectores · dimensión {dim} · PCA 3D
           {explained ? ` · conserva ${explained} de la información` : ''}
           {edges.length > 0
             ? ` · ${edges.length.toLocaleString('es')} conexiones`
             : edgesMaxN && count > edgesMaxN ? ` · conexiones solo hasta ${edgesMaxN.toLocaleString('es')} puntos` : ''}
-          {' '}· clic en un punto para ver de dónde sale
+          {viewMode === 'documentos' ? ` · ${points.length.toLocaleString('es')} documentos` : ''}
         </p>
       )}
 
       {points.length > 0 && (
-        <div
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            gap: '10px 16px',
-            marginBottom: '10px',
-            fontSize: '12px',
-            color: 'var(--muted-foreground)',
-          }}
-        >
-          <span style={{ alignSelf: 'center' }}>Ver solo:</span>
-          <button
-            type="button"
-            onClick={() => setSelectedTypes(new Set())}
-            aria-pressed={selectedTypes.size === 0}
-            style={legendChipStyle(selectedTypes.size === 0)}
-          >
+        <div className="ui-chip-group" style={{ alignItems: 'center', marginBottom: 10 }}>
+          <span className="ui-field__label" style={{ marginRight: 4 }}>Ver solo:</span>
+          <Chip active={selectedTypes.size === 0} onClick={() => setSelectedTypes(new Set())}>
             Todos ({points.length.toLocaleString('es')})
-          </button>
+          </Chip>
           {Object.entries(counts)
-            .sort((a, b) => b[1] - a[1])
+            .sort((x, y) => y[1] - x[1])
             .map(([t, n]) => {
               const rgb = TYPE_PALETTE[t] ?? [0.58, 0.6, 0.66];
               const css = `rgb(${Math.round(rgb[0]! * 255)},${Math.round(rgb[1]! * 255)},${Math.round(rgb[2]! * 255)})`;
-              const label = TYPE_LABELS[t] ?? t;
               const active = selectedTypes.has(t);
-              const dimmed = !isTypeVisible(selectedTypes, t);
               return (
-                <button
+                <Chip
                   key={t}
-                  type="button"
+                  active={active}
+                  dotColor={css}
+                  title={active ? 'Quitar de la selección' : 'Ver solo este tipo (puedes sumar varios)'}
+                  style={{ opacity: isTypeVisible(selectedTypes, t) ? 1 : 0.45 }}
                   onClick={() => {
                     setHover(null);
                     setSelectedTypes((prev) => toggleTypeSelection(prev, t));
                   }}
-                  aria-pressed={active}
-                  title={active ? 'Quitar de la selección' : 'Ver solo este tipo (puedes sumar varios)'}
-                  style={{ ...legendChipStyle(active), opacity: dimmed ? 0.45 : 1 }}
                 >
-                  <span
-                    style={{
-                      width: 10,
-                      height: 10,
-                      borderRadius: '50%',
-                      background: css,
-                      boxShadow: dimmed ? 'none' : `0 0 8px ${css}`,
-                    }}
-                  />
-                  {label} ({n.toLocaleString('es')})
-                </button>
+                  {TYPE_LABELS[t] ?? t} ({n.toLocaleString('es')})
+                </Chip>
               );
             })}
           {selectedTypes.size > 0 && (
-            <span style={{ alignSelf: 'center' }}>
-              · mostrando {shown.toLocaleString('es')} de {points.length.toLocaleString('es')}
-            </span>
+            <span className="ui-field__hint">· mostrando {shown.toLocaleString('es')} de {points.length.toLocaleString('es')}</span>
           )}
         </div>
       )}
 
       <div
+        ref={vizRef}
         style={{
-          position: 'relative',
-          height: 'min(580px, 72vh)',
+          position: fullscreen ? 'fixed' : 'relative',
+          ...(fullscreen ? { inset: 0, zIndex: 1000 } : {}),
+          height: fullscreen ? '100dvh' : 'min(580px, 72vh)',
           width: '100%',
-          borderRadius: '12px',
+          borderRadius: fullscreen ? 0 : '12px',
           border: '1px solid var(--border)',
           overflow: 'hidden',
           background: '#06060d',
           boxShadow: 'inset 0 0 0 1px rgba(99,102,241,0.06)',
         }}
       >
+        <button
+          type="button"
+          className="ui-canvas-btn"
+          onClick={toggleFullscreen}
+          aria-label={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+          title={fullscreen ? 'Salir de pantalla completa (Esc)' : 'Pantalla completa'}
+        >
+          {fullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          {fullscreen ? 'Salir' : 'Pantalla completa'}
+        </button>
         {points.length > 0 ? (
           <>
             <Canvas
@@ -895,75 +895,36 @@ export default function AdminEmbeddingViz3D() {
                 points={points}
                 pointSize={pointSize}
                 selectedTypes={selectedTypes}
-                onHover={setHover}
+                onHover={(p) => {
+                  setHover(p);
+                  setHoverIdx(p ? points.indexOf(p) : null);
+                }}
                 edges={edges}
                 showEdges={showEdges}
                 glow={glow}
                 selectedIdx={selectedIdx}
                 hitIdx={hitIdx}
+                hoverIdx={hoverIdx}
+                focusSet={focusSet}
                 onPick={pick}
                 autoRotate={autoRotate && !hover}
               />
             </Canvas>
             {(selectedIdx != null || hits) && (
-              <aside
-                style={{
-                  position: 'absolute', top: 12, left: 12, bottom: 12, width: 'min(360px, 88%)', overflowY: 'auto',
-                  padding: '14px', borderRadius: '10px', background: 'rgba(10,10,18,0.94)', border: '1px solid rgba(255,179,71,0.35)',
-                  color: '#e2e8f0', fontSize: '12px', lineHeight: 1.5, boxShadow: '0 12px 40px rgba(0,0,0,0.5)',
-                }}
-              >
-                <button type="button" onClick={() => { pick(null); setHits(null); }} aria-label="Cerrar" style={{ float: 'right', background: 'transparent', border: 0, color: '#94a3b8', fontSize: '16px', cursor: 'pointer' }}>×</button>
-                {selectedIdx != null && points[selectedIdx] && (
-                  <section style={{ marginBottom: hits ? 16 : 0 }}>
-                    <div style={{ fontWeight: 700, color: '#ffb347', marginBottom: 6 }}>¿De dónde sale este fragmento?</div>
-                    <div style={{ fontSize: 11, opacity: 0.8, marginBottom: 8 }}>
-                      <div>tipo: {TYPE_LABELS[points[selectedIdx]!.type] ?? points[selectedIdx]!.type}</div>
-                      <div>agente: {points[selectedIdx]!.agentId}</div>
-                      {(detail?.metadata?.sourceFile || points[selectedIdx]!.sourceFile) && (
-                        <div>origen: {detail?.metadata?.sourceFile || points[selectedIdx]!.sourceFile}</div>
-                      )}
-                      {detail?.metadata?.chunkIndex != null && (
-                        <div>parte {detail.metadata.chunkIndex + 1}{detail.metadata.totalChunks ? ` de ${detail.metadata.totalChunks}` : ''}</div>
-                      )}
-                      {detail?.metadata?.timestamp && <div>fecha: {new Date(detail.metadata.timestamp).toLocaleString('es')}</div>}
-                    </div>
-                    <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', background: 'rgba(255,255,255,0.04)', padding: 8, borderRadius: 6, maxHeight: 220, overflowY: 'auto' }}>
-                      {detailErr ? `No se pudo cargar: ${detailErr}` : detail ? detail.text || '(sin texto)' : 'Cargando…'}
-                      {detail && detail.textLength > detail.text.length ? '…' : ''}
-                    </div>
-                    {selectedNeighbors.length > 0 && (
-                      <>
-                        <div style={{ fontWeight: 600, marginTop: 10, marginBottom: 4 }}>Fragmentos más parecidos</div>
-                        {selectedNeighbors.map(({ idx, sim }) => (
-                          <button key={idx} type="button" onClick={() => pick(idx)} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid rgba(255,255,255,0.06)', padding: '6px 0', color: '#cbd5e1', cursor: 'pointer', fontSize: 12 }}>
-                            <span style={{ color: '#ffb347' }}>{Math.round(sim * 100)}%</span> {(points[idx]?.label ?? '').slice(0, 110)}
-                          </button>
-                        ))}
-                      </>
-                    )}
-                  </section>
-                )}
-                {hits && (
-                  <section>
-                    <div style={{ fontWeight: 700, color: '#ffd27a', marginBottom: 6 }}>
-                      Lo que recuperaría el agente ({hits.length})
-                    </div>
-                    {hits.length === 0 && <div style={{ opacity: 0.7 }}>Sin resultados.</div>}
-                    {hits.map((h) => {
-                      const idx = indexByEntry.get(h.entryId);
-                      return (
-                        <button key={h.entryId} type="button" disabled={idx == null} onClick={() => idx != null && pick(idx)} title={idx == null ? 'No está entre los puntos cargados' : 'Ver detalle'} style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 0, borderTop: '1px solid rgba(255,255,255,0.06)', padding: '6px 0', color: '#cbd5e1', cursor: idx == null ? 'default' : 'pointer', fontSize: 12, opacity: idx == null ? 0.6 : 1 }}>
-                          <span style={{ color: '#ffd27a' }}>{Math.round(h.score * 100)}%</span>{' '}
-                          {h.sourceFile ? <span style={{ opacity: 0.7 }}>[{h.sourceFile}] </span> : null}
-                          {h.label.slice(0, 120)}
-                          {idx == null ? ' · (fuera de la vista)' : ''}
-                        </button>
-                      );
-                    })}
-                  </section>
-                )}
-              </aside>
+              <EmbeddingDetailPanel
+                points={points}
+                selectedIdx={selectedIdx}
+                detail={detail}
+                detailErr={detailErr}
+                neighbors={selectedNeighbors}
+                hits={hits}
+                indexByEntry={indexByEntry}
+                isolated={localRoot != null && localRoot === selectedIdx}
+                typeLabels={TYPE_LABELS}
+                onPick={pick}
+                onToggleIsolate={() => setLocalRoot(localRoot === selectedIdx ? null : selectedIdx)}
+                onClose={() => { pick(null); setHits(null); }}
+              />
             )}
             {hover && (
               <div
@@ -1013,16 +974,6 @@ export default function AdminEmbeddingViz3D() {
         )}
       </div>
 
-      <p style={{ fontSize: '12px', color: 'var(--muted-foreground)', marginTop: '14px', lineHeight: 1.5 }}>
-        Datos desde Mongo del hub (<code style={{ fontSize: '11px' }}>vector_embeddings</code>) con cabeceras{' '}
-        <code style={{ fontSize: '11px' }}>BACKEND_URL</code>, <code style={{ fontSize: '11px' }}>AIBACKHUB_API_KEY</code>{' '}
-        y <code style={{ fontSize: '11px' }}>AIBACKHUB_TENANT_ID</code>. Opcional: <code style={{ fontSize: '11px' }}>AIBACKHUB_ADMIN_KEY</code> si el hub exige <code style={{ fontSize: '11px' }}>x-admin-key</code>.
-      </p>
-
-      <style>{`
-        @keyframes spin { to { transform: rotate(360deg); } }
-        .spin { animation: spin 0.8s linear infinite; }
-      `}</style>
     </div>
   );
 }

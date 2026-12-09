@@ -2,28 +2,24 @@
 
 import dynamic from 'next/dynamic';
 import { Box } from '@/components/ui/icons';
+import { PageHeader } from '@/components/ui/atoms';
 
 const AdminEmbeddingViz3D = dynamic(
   () => import('@/components/admin/embedding-viz-3d'),
   {
     ssr: false,
-    loading: () => (
-      <div style={{ padding: '48px', textAlign: 'center', color: 'var(--muted-foreground)' }}>Cargando visor 3D…</div>
-    ),
+    loading: () => <div className="ui-table__state">Cargando visor 3D…</div>,
   },
 );
 
 export default function AdminEmbeddings3DPage() {
   return (
-    <div style={{ padding: '24px', maxWidth: '1200px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
-        <Box size={22} style={{ color: '#6366f1' }} />
-        <h1 style={{ fontSize: '22px', fontWeight: 800, margin: 0 }}>Embeddings 3D</h1>
-      </div>
-      <p style={{ fontSize: '14px', color: 'var(--muted-foreground)', marginBottom: '20px', lineHeight: 1.55 }}>
-        Vista de administración: nube de puntos en tres dimensiones tras PCA sobre los embeddings almacenados en
-        AIBackHub. Arrastra para rotar y rueda del ratón para acercar o alejar.
-      </p>
+    <div>
+      <PageHeader
+        icon={<Box size={22} />}
+        title="Embeddings 3D"
+        subtitle="Mapa del conocimiento de los agentes: cada punto es un fragmento (o un documento) y las líneas unen los más parecidos. Arrastra para rotar, rueda para acercar, clic en un punto para ver de dónde sale."
+      />
       <AdminEmbeddingViz3D />
     </div>
   );

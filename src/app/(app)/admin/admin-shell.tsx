@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { useAuthSplashLoading } from '@/hooks/use-auth-splash-loading';
 import { useEffect, useState } from 'react';
 import { AiLoadingScreen } from '@/components/ui/ai-loading-screen';
+import { Button } from '@/components/ui/atoms';
 import { ADMIN_OPS_LIVE_PATH } from '@/lib/admin-ops-live';
 import { ChevronDown, LayoutDashboard, Users, LogOut, Shield, UserPlus, BarChart3, Wallet, Box, Network, Bot, Cpu, Menu, X, KeyRound, Activity, FileText, Zap, Sparkles, Clock } from '@/components/ui/icons';
 
@@ -160,12 +161,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', marginBottom: '8px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {user.email}
           </p>
-          <button
-            onClick={async () => { await logout(); router.push('/'); }}
-            style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '7px 12px', borderRadius: '8px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', fontSize: '12px', cursor: 'pointer', width: '100%' }}
-          >
-            <LogOut size={13} /> Salir
-          </button>
+          <Button size="sm" icon={<LogOut size={13} />} onClick={async () => { await logout(); router.push('/'); }} style={{ width: '100%' }}>
+            Salir
+          </Button>
         </div>
       </aside>
 
@@ -226,13 +224,9 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             <p style={{ fontSize: '11px', color: 'var(--muted-foreground)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {user.email}
             </p>
-            <button
-              type="button"
-              onClick={async () => { await logout(); router.push('/'); }}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--muted-foreground)', fontSize: '12px', cursor: 'pointer', flexShrink: 0 }}
-            >
-              <LogOut size={13} /> Salir
-            </button>
+            <Button size="sm" icon={<LogOut size={13} />} onClick={async () => { await logout(); router.push('/'); }}>
+              Salir
+            </Button>
           </div>
         </div>
 
