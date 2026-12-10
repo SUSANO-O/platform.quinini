@@ -8,7 +8,7 @@
 # Se dispara solo en push a `main` — o sea, un merge acá va a producción.
 
 substitutions:
-  _AR_HOSTNAME: europe-west1-docker.pkg.dev
+  _AR_HOSTNAME: us-east4-docker.pkg.dev
   _AR_PROJECT_ID: matias-agents
   _AR_REPOSITORY: cloud-run-source-deploy
   _DEPLOY_REGION: us-east4
