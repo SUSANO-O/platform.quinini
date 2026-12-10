@@ -281,10 +281,12 @@ export async function tryServeWidgetChatViaHubMcp(params: {
 
   const hubId = typeof ca.agentHubId === 'string' ? ca.agentHubId.trim() : '';
   if (hubId) {
-    await syncHubCatalogFromLandingAgentDoc(
+    // Respaldo (guardar el agente ya sincroniza): no frena el mensaje. Antes se esperaba
+    // aquí y, si el PUT fallaba, cada mensaje pagaba ~1 s de más.
+    void syncHubCatalogFromLandingAgentDoc(
       ca as Parameters<typeof syncHubCatalogFromLandingAgentDoc>[0],
       { skipIfUnchanged: true },
-    );
+    ).catch(() => {});
   }
 
   const resolvedModel = (typeof ca.model === 'string' && ca.model.trim()) ? ca.model.trim() : 'gemini-2.5-flash';
