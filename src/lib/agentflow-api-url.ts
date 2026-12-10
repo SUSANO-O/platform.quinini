@@ -3,7 +3,7 @@ export const AGENTFLOW_API_LOCAL_URL = 'http://127.0.0.1:4000';
 
 /** URL pública de producción (Cloud Run). */
 export const AGENTFLOW_API_PRODUCTION_URL =
-  'https://api-rest-agent-flow-528082765109.europe-west1.run.app';
+  'https://api-rest-agent-flow-528082765109.us-east4.run.app';
 
 export const AGENTFLOW_API_ORIGINS = [
   AGENTFLOW_API_LOCAL_URL,
