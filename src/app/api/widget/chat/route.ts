@@ -413,6 +413,43 @@ export async function POST(req: NextRequest) {
         }
         latencyTrace.mark('enrich');
 
+        // Consultas de solo lectura que antes iban en fila (~85 ms cada viaje a Mongo): se lanzan
+        // juntas aquí y cada comprobación espera la suya en el mismo punto de siempre (mismo
+        // orden de decisiones y mismos fail-open). `quiet` evita rechazos sin manejar si se
+        // sale antes por otra rama.
+        const quiet = <T,>(p: Promise<T>): Promise<T> => {
+          p.catch(() => {});
+          return p;
+        };
+        const prefetchSessionId = parsedSessionId;
+        const humanSessionPromise = prefetchSessionId
+          ? quiet(
+              ConversationSession.findOne({ chatSessionId: prefetchSessionId, humanMode: true })
+                .select({ inboxStatus: 1 })
+                .lean()
+                .exec() as Promise<{ inboxStatus?: string } | null>,
+            )
+          : Promise.resolve(null);
+        const quotaPromise = quiet(checkConversationQuota(w.userId));
+        const subPromise = quiet(
+          Subscription.findOne({ userId: w.userId })
+            .select({ plan: 1, status: 1 })
+            .lean()
+            .exec() as Promise<{ plan?: string; status?: string } | null>,
+        );
+        const subAgentDocPromise = quiet(
+          ClientAgent.findOne({
+            $or: [
+              { _id: parsedAgentId.match(/^[a-f0-9]{24}$/i) ? parsedAgentId : undefined },
+              { agentHubId: parsedAgentId },
+            ].filter(Boolean),
+            $and: [{ $or: [{ userId: w.userId }, { isPlatform: true }] }],
+          })
+            .select({ subAgentIds: 1, isPlatform: 1 })
+            .lean()
+            .exec() as Promise<{ subAgentIds?: string[]; isPlatform?: boolean } | null>,
+        );
+
         const identityResult = await resolveVerifiedWidgetIdentity({
           widgetId: w.id,
           signedIdentity: signedIdentityRaw,
@@ -483,10 +520,13 @@ export async function POST(req: NextRequest) {
         // y devolvemos una respuesta informativa. Protege contra SDKs viejos/cacheados.
         if (parsedSessionId) {
           try {
-            const liveSession = await ConversationSession.findOne({
-              chatSessionId: parsedSessionId,
-              humanMode: true,
-            }).select({ inboxStatus: 1 }).lean() as { inboxStatus?: string } | null;
+            const liveSession =
+              parsedSessionId === prefetchSessionId
+                ? await humanSessionPromise
+                : ((await ConversationSession.findOne({
+                    chatSessionId: parsedSessionId,
+                    humanMode: true,
+                  }).select({ inboxStatus: 1 }).lean()) as { inboxStatus?: string } | null);
             if (liveSession && liveSession.inboxStatus !== 'resolved') {
               if (parsedMessage.trim()) {
                 await WidgetMessage.create({
@@ -579,7 +619,7 @@ export async function POST(req: NextRequest) {
 
         // ── Quota check ──────────────────────────────────────────────────
         try {
-          const quota = await checkConversationQuota(w.userId);
+          const quota = await quotaPromise;
           if (!quota.allowed) {
             logSecurityEvent({
               event: 'quota_exceeded',
@@ -615,9 +655,7 @@ export async function POST(req: NextRequest) {
 
         // ── Sub-agent limit check ─────────────────────────────────────────
         try {
-          const sub = await Subscription.findOne({ userId: w.userId })
-            .select({ plan: 1, status: 1 })
-            .lean() as { plan?: string; status?: string } | null;
+          const sub = await subPromise;
           const hasActivePlan = sub?.status === 'active' || sub?.status === 'trialing';
 
           // Trial/suscripción vencida: permitimos solo el primer mensaje del visitante.
@@ -637,15 +675,7 @@ export async function POST(req: NextRequest) {
           const limits = getAgentLimits(plan);
 
           if (limits.subAgentsPerAgent >= 0) {
-            const agent = await ClientAgent.findOne({
-              $or: [
-                { _id: parsedAgentId.match(/^[a-f0-9]{24}$/i) ? parsedAgentId : undefined },
-                { agentHubId: parsedAgentId },
-              ].filter(Boolean),
-              $and: [{ $or: [{ userId: w.userId }, { isPlatform: true }] }],
-            }).select({ subAgentIds: 1, isPlatform: 1 }).lean() as
-              | { subAgentIds?: string[]; isPlatform?: boolean }
-              | null;
+            const agent = await subAgentDocPromise;
 
             if (agent && !agent.isPlatform) {
               const subCount = agent.subAgentIds?.length ?? 0;
@@ -710,9 +740,8 @@ export async function POST(req: NextRequest) {
         }
 
         try {
-          const subForRoute = await Subscription.findOne({ userId: w.userId })
-            .select({ plan: 1, status: 1 })
-            .lean() as { plan?: string; status?: string } | null;
+          // Misma suscripción que el chequeo de plan: antes se volvía a pedir a Mongo.
+          const subForRoute = await subPromise.catch(() => null);
           const active =
             subForRoute?.status === 'active' || subForRoute?.status === 'trialing';
           const planForRoute = active ? (subForRoute?.plan ?? 'free') : 'free';
