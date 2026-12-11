@@ -22,10 +22,10 @@ Stack local completo (con AIBackHub + API REST): `../scripts/botiva-local-up.sh`
 - **Runtime: Node 24** (`.nvmrc`, `engines`, `Dockerfile`, CI). Node 20 quedó EOL el
   2026-04-30. Antes de tocar versiones leé `../docs/RUNTIME-UPGRADES.md`.
 - **Deploy: SOLO GCP / Cloud Run (Vercel DESACTIVADO desde 2026-11).** Ya no hay deploy a Vercel.
-  Dos servicios Cloud Run desde el mismo código (`europe-west1`): **`platform-landing`** (botiva.space,
+  Dos servicios Cloud Run desde el mismo código (`us-east4` desde 2026-12-10): **`platform-landing`** (botiva.space,
   solo landing + `/crear`; flag env `LANDING_ONLY=1` redirige /dashboard y /admin a `app.botiva.space`)
   y **`platform-quinini`** (app.botiva.space, dashboard + admin + todo). Secretos en Secret Manager como
-  `platform-quinini-<nombre>`. Deploy manual: `gcloud run deploy <svc> --source . --region=europe-west1`
+  `platform-quinini-<nombre>`. Deploy manual: `gcloud run deploy <svc> --source . --region=us-east4`
   (platform-quinini preserva su config sin env-file; la landing usa `env-landing.yaml` con `LANDING_ONLY`
   + `APP_PUBLIC_URL`). `botiva.space`/`app.botiva.space` ya apuntan a Cloud Run (DNS en Cloudflare, gris).
 - **Widget SDK**: se edita en **`scripts/widget/core.js`** (+ `flow-mode.js`) y se compila
