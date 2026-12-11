@@ -8,6 +8,7 @@
 
 import type { VoiceProvider } from '@/lib/voice/types';
 import { ElevenLabsVoiceProvider } from '@/lib/voice/providers/elevenlabs-provider';
+import { GeminiVoiceProvider } from '@/lib/voice/providers/gemini-provider';
 
 let cached: VoiceProvider | null = null;
 
@@ -15,6 +16,11 @@ export function getVoiceProvider(): VoiceProvider {
   if (cached) return cached;
   const name = (process.env.VOICE_PROVIDER || 'elevenlabs').trim().toLowerCase();
   switch (name) {
+    // Producción usa Gemini (VOICE_PROVIDER=gemini) desde 2026-12-11: ElevenLabs quedó suspendida.
+    // ElevenLabs se conserva en el código (desactivada por env) por si se reactiva.
+    case 'gemini':
+      cached = new GeminiVoiceProvider();
+      return cached;
     case 'elevenlabs':
     default:
       cached = new ElevenLabsVoiceProvider();
