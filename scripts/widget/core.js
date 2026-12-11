@@ -2445,10 +2445,7 @@
           ICON_USER +
           '<span>Hablar con una persona</span>' +
         '</button>' +
-        '<button type="button" class="afhub-settings-item afhub-settings-ticket">' +
-          ICON_TICKET +
-          '<span>Abrir ticket de soporte</span>' +
-        '</button>';
+        '';
     }
 
     var settingsMenu = document.createElement('div');
@@ -2475,6 +2472,17 @@
       headerSpeakerBtn.setAttribute('aria-label', 'Lectura en voz alta');
       headerSpeakerBtn.title = 'Lectura en voz alta';
       headerActions.appendChild(headerSpeakerBtn);
+    }
+    // Ticket de soporte: botón visible al lado del menú ⋮ (no escondido dentro).
+    var headerTicketBtn = null;
+    if (cfg.handoffEnabled !== false) {
+      headerTicketBtn = document.createElement('button');
+      headerTicketBtn.className = 'afhub-header-icon-btn afhub-header-ticket';
+      headerTicketBtn.setAttribute('type', 'button');
+      headerTicketBtn.innerHTML = ICON_TICKET;
+      headerTicketBtn.setAttribute('aria-label', 'Abrir ticket de soporte');
+      headerTicketBtn.title = 'Abrir ticket de soporte';
+      headerActions.appendChild(headerTicketBtn);
     }
     headerActions.appendChild(settingsWrap);
 
@@ -2844,6 +2852,7 @@
       if (shortcutsBtn) shortcutsBtn.disabled = true;
       if (handoffBtn) handoffBtn.disabled = true;
       if (ticketBtn) ticketBtn.disabled = !ownerSuspended;
+      if (headerTicketBtn) headerTicketBtn.disabled = !ownerSuspended;
       inputArea.classList.add('afhub-input-area--disabled');
     }
     if (voiceBar) {
@@ -6121,6 +6130,9 @@
       ticketBtn.disabled = true;
       ticketBtn.classList.add('afhub-handoff-icon--disabled');
     }
+    if (widgetDisabled && headerTicketBtn && !ownerSuspended) {
+      headerTicketBtn.disabled = true;
+    }
 
     /** opts.instant: sin animación (al restaurar el chat abierto en una página nueva). */
     function open(opts) {
@@ -8879,6 +8891,12 @@
       handoffMenuItem.addEventListener('click', function () {
         setSettingsMenuOpen(false);
         openHandoffModal();
+      });
+    }
+    if (headerTicketBtn) {
+      headerTicketBtn.addEventListener('click', function () {
+        setSettingsMenuOpen(false);
+        openTicketModal();
       });
     }
     var ticketMenuItem = settingsMenu.querySelector('.afhub-settings-ticket');
