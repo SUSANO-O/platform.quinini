@@ -32,6 +32,8 @@ import { widgetChatStatusForUserMessage } from '@/lib/widget-chat-status';
 import { currentViewBlock } from '@/lib/widget-page-nav';
 import { appMapContextBlock, type AppMapEntry } from '@/lib/widget-app-map';
 import { screenContextBlock } from '@/lib/widget-screen-context';
+import { after } from 'next/server';
+import { lookupSemanticReply, semanticTurnFromBody, storeSemanticReply } from '@/lib/widget-semantic-cache';
 
 export type DirectInferenceResult = {
   reply: string;
@@ -234,6 +236,19 @@ export async function tryServeWidgetChatViaDirectInference(params: {
     return null;
   }
 
+  // Caché semántica (opt-in por agente en el hub): preguntas genéricas repetidas sin modelo.
+  const semanticTurn = !trivial && !cheapGreeting && ca.agentHubId
+    ? semanticTurnFromBody(String(ca.agentHubId), parsed as Record<string, unknown>)
+    : null;
+  if (semanticTurn) {
+    const cached = await lookupSemanticReply(semanticTurn);
+    if (cached) {
+      logWidgetFlow('⚡', 'infer:semantic-cache', 'respuesta desde caché semántica', { agentId: id });
+      params.onToken?.(cached);
+      return { reply: cached, usedModel: 'semantic-cache', inputTokensEst: 0 };
+    }
+  }
+
   const { provider, model } = normalizeModel(storedModel);
 
   const effProvider = cheapGreeting ? 'vertex' : provider;
@@ -421,9 +436,11 @@ export async function tryServeWidgetChatViaDirectInference(params: {
   const screenBlock = params.screenContextEnabled ? screenContextBlock(parsed.screenContext) : '';
   if (screenBlock) contextBlock = mergeContextBlocks(contextBlock, screenBlock);
 
+  let usedConversationMemory = false;
   {
     const memoryBlock = await memoryPromise;
     if (memoryBlock) {
+      usedConversationMemory = true;
       contextBlock = mergeContextBlocks(contextBlock, memoryBlock);
       logWidgetFlow('🧠', 'infer:recall', 'memoria conversacional recuperada', {
         chars: memoryBlock.length,
@@ -519,6 +536,13 @@ export async function tryServeWidgetChatViaDirectInference(params: {
           : storedModel;
 
     logWidgetFlow('✅', 'infer:ok', 'respuesta directa', { replyLen: reply.length, usedModel });
+    if (semanticTurn && !usedConversationMemory) {
+      try {
+        after(() => storeSemanticReply(semanticTurn, reply));
+      } catch {
+        void storeSemanticReply(semanticTurn, reply);
+      }
+    }
     const inputChars =
       String(promptForModel || '').length + String(resolvedSystemPrompt || '').length + JSON.stringify(history || []).length;
     return { reply, usedModel, inputTokensEst: Math.ceil(inputChars / 4) };
