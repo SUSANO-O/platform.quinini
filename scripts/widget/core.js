@@ -7723,7 +7723,7 @@
       if (!(voiceActive || ttsMode)) return;
       if (activeMsgSpeakBtn) ttsStop();
       if (ttsReplyQueue.busy()) ttsPrefetchFromStream(piece); // que el audio esté listo al llegar su turno
-      ttsReplyQueue.enqueue(piece);
+      agentLastSpokenText = (agentLastSpokenText + ' ' + piece).slice(-800); ttsReplyQueue.enqueue(piece);
     });
 
     /** Respuestas del bot para leer en voz alta, una tras otra y completas. */
@@ -7772,12 +7772,44 @@
         activeMsgSpeakBtn = null;
       }
       log(cfg, 'debug', '[TTS] Speaking reply', { length: ttsText.length, queued: ttsReplyQueue.size(), preview: ttsText.substring(0, 120) });
-      ttsReplyQueue.enqueue(ttsText);
+      agentLastSpokenText = (agentLastSpokenText + ' ' + ttsText).slice(-800); ttsReplyQueue.enqueue(ttsText);
     }
 
     /** Dictado del navegador: silencio que cierra el turno (mismo criterio que el de tiempo real). */
     var NATIVE_TURN_SILENCE_MS = 1300;
     var nativeTurnTimer = null;
+
+    /**
+     * Anti-eco del dictado del navegador: SpeechRecognition no cancela el eco del altavoz y
+     * transcribía la voz del propio agente como si la dijera el cliente. Mientras el agente
+     * habla (y un margen corto después) lo oído se descarta; y si lo oído calca lo último que
+     * el agente leyó en voz alta, tampoco se envía.
+     */
+    var AGENT_ECHO_TAIL_MS = 700;
+    var agentLastSpokeAt = 0;
+    var agentLastSpokenText = '';
+    function agentIsSpeaking() {
+      var speaking = false;
+      try { if (ttsReplyQueue && ttsReplyQueue.busy()) speaking = true; } catch (_) {}
+      try { if (ttsAudio && !ttsAudio.paused && !ttsAudio.ended) speaking = true; } catch (_) {}
+      try { if (window.speechSynthesis && window.speechSynthesis.speaking) speaking = true; } catch (_) {}
+      if (speaking) agentLastSpokeAt = Date.now();
+      return speaking || (Date.now() - agentLastSpokeAt < AGENT_ECHO_TAIL_MS);
+    }
+    function echoWords(s) {
+      return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9ñ ]+/g, ' ').split(/\s+/).filter(function(w) { return w.length > 2; });
+    }
+    /** true si ≥60 % de las palabras oídas están en lo último que leyó el agente. */
+    function looksLikeAgentEcho(heard) {
+      var h = echoWords(heard);
+      if (h.length < 3 || !agentLastSpokenText) return false;
+      var spoken = {};
+      echoWords(agentLastSpokenText).forEach(function(w) { spoken[w] = true; });
+      var hits = 0;
+      for (var i = 0; i < h.length; i++) if (spoken[h[i]]) hits++;
+      return hits / h.length >= 0.6;
+    }
 
     function _doStartRecognition() {
       var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -7794,10 +7826,17 @@
       // Antes se enviaba en el primer "final" del navegador: una pausa corta para pensar mandaba
       // media frase. Ahora se junta todo lo dicho y se envía tras NATIVE_TURN_SILENCE_MS sin voz.
       var turnSent = false;
+      /** Resultados anteriores a este índice se oyeron mientras hablaba el agente: se ignoran. */
+      var ignoreBefore = 0;
       rec.onresult = function(event) {
         if (turnSent) return;
+        if (agentIsSpeaking()) {
+          ignoreBefore = event.results.length;
+          if (nativeTurnTimer) { clearTimeout(nativeTurnTimer); nativeTurnTimer = null; }
+          return;
+        }
         var heard = '';
-        for (var i = 0; i < event.results.length; i++) heard += event.results[i][0].transcript;
+        for (var i = ignoreBefore; i < event.results.length; i++) heard += event.results[i][0].transcript;
         heard = heard.replace(/\s+/g, ' ').trim();
         if (!heard) return;
         input.value = heard;
@@ -7810,6 +7849,13 @@
           var text = String(input.value || '').trim();
           try { rec.abort(); } catch (_) {}
           if (!text) { if (voiceShouldBeActive) setTimeout(startListening, 200); return; }
+          if (looksLikeAgentEcho(text)) {
+            log(cfg, 'debug', '[STT] descartado: eco de la voz del agente');
+            input.value = '';
+            syncSendButtonState();
+            if (voiceShouldBeActive) setTimeout(startListening, 200);
+            return;
+          }
           sendVoiceTurn(text);
         }, NATIVE_TURN_SILENCE_MS);
       };
@@ -8540,7 +8586,7 @@
         if (ttsBlockedText && (voiceActive || ttsMode)) {
           var pending = ttsBlockedText;
           ttsBlockedText = '';
-          ttsReplyQueue.enqueue(pending);
+          agentLastSpokenText = (agentLastSpokenText + ' ' + pending).slice(-800); ttsReplyQueue.enqueue(pending);
         }
       };
       document.addEventListener('pointerdown', resume, true);
